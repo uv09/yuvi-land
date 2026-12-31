@@ -85,6 +85,27 @@ function boardCanvas(name, sub, tone, dot) {
 }
 
 /* ---------- geometry helpers ---------- */
+/* [[geometry, '#colour'], ...] -> one geometry with vertex colours (draw it with vertexColors: true) */
+function mergeCol(parts) {
+  const gs = parts.map(([g, c]) => [g.index ? g.toNonIndexed() : g, new T.Color(c)]);
+  let n = 0;
+  for (const [g] of gs) n += g.attributes.position.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3);
+  let o = 0;
+  for (const [g, c] of gs) {
+    const k = g.attributes.position.count;
+    P.set(g.attributes.position.array, o * 3);
+    N.set(g.attributes.normal.array, o * 3);
+    for (let i = o; i < o + k; i++) { C[i * 3] = c.r; C[i * 3 + 1] = c.g; C[i * 3 + 2] = c.b; }
+    o += k;
+  }
+  const m = new T.BufferGeometry();
+  m.setAttribute('position', new T.BufferAttribute(P, 3));
+  m.setAttribute('normal', new T.BufferAttribute(N, 3));
+  m.setAttribute('color', new T.BufferAttribute(C, 3));
+  m.computeBoundingSphere();
+  return m;
+}
 function mergeGeo(parts) {
   const gs = parts.map(g => (g.index ? g.toNonIndexed() : g));
   let n = 0;
@@ -666,11 +687,145 @@ function create(root, hooks) {
     }
   }
 
+
+  /* ---------- the magic sky: a winged unicorn with a rainbow trail, three wizards on broomsticks,
+     an owl carrying a letter, and a golden winged ball one of the wizards keeps chasing.
+     Their paths follow the clock, so everyone sees them in the same places at the same time. ---------- */
+  const flyers = [];
+  {
+    const skyMat = new T.MeshLambertMaterial({ vertexColors: true });
+    const C = (geo, col) => [geo, col];
+    const rot = (g, rx, ry, rz) => { if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return g; };
+    const cone = (r, h, x, y, z, rx = 0) => rot(new T.ConeGeometry(r, h, 8), rx, 0, 0).translate(x, y, z);
+    const mesh = (parts, parent) => { const m = new T.Mesh(mergeCol(parts), skyMat); parent.add(m); return m; };
+    const fly = (g, o) => { g.rotation.order = 'YXZ'; scene.add(g); flyers.push({ g, roll: 0, ...o }); };
+    { /* the unicorn */
+      const g = new T.Group(), W = '#fbf6ff', PINK = '#ff8fd0', LIL = '#b58cff', SKYB = '#7fd6ff';
+      mesh([
+        C(bx(1.3, 1.2, 2.6), W),
+        C(rot(bx(0.75, 1.5, 0.8), -0.55, 0, 0).translate(0, 0.95, 1.3), W),
+        C(bx(0.78, 0.78, 1.15, 0, 1.75, 1.95), W), C(bx(0.62, 0.56, 0.45, 0, 1.6, 2.6), '#ffe1ee'),
+        C(bx(0.1, 0.16, 0.1, -0.4, 1.88, 2.1), '#2a1b3d'), C(bx(0.1, 0.16, 0.1, 0.4, 1.88, 2.1), '#2a1b3d'),
+        C(cone(0.16, 1.1, 0, 2.55, 2.25, 0.45), '#ffd34d'),
+        C(bx(0.14, 0.3, 0.12, -0.26, 2.25, 1.7), W), C(bx(0.14, 0.3, 0.12, 0.26, 2.25, 1.7), W),
+        C(bx(0.32, 0.45, 0.5, 0, 2.15, 1.45), PINK), C(bx(0.32, 0.45, 0.5, 0, 1.75, 1.1), LIL), C(bx(0.32, 0.45, 0.5, 0, 1.3, 0.8), SKYB),
+        C(rot(bx(0.36, 0.36, 0.7), 0.35, 0, 0).translate(0, 0.35, -1.6), PINK), C(rot(bx(0.34, 0.34, 0.65), 0.6, 0, 0).translate(0, 0, -2.1), LIL), C(rot(bx(0.3, 0.3, 0.6), 0.85, 0, 0).translate(0, -0.4, -2.45), SKYB)
+      ], g);
+      const legs = [[-0.42, 0.95], [0.42, 0.95], [-0.42, -0.95], [0.42, -0.95]].map(([x, z]) => { const p = new T.Group(); p.position.set(x, -0.45, z); mesh([C(bx(0.32, 1.2, 0.32, 0, -0.6, 0), W), C(bx(0.36, 0.24, 0.36, 0, -1.26, 0), '#ffcf5a')], p); g.add(p); return p; });
+      const wing = s => { const p = new T.Group(); p.position.set(s * 0.62, 0.45, 0.5); mesh([C(bx(1.7, 0.12, 1.0, s * 0.85, 0, 0), '#ffffff'), C(bx(1.3, 0.1, 0.7, s * 1.9, 0, -0.18), '#f2e8ff'), C(bx(0.8, 0.08, 0.45, s * 2.7, 0, -0.3), '#e6d6ff')], p); g.add(p); return p; };
+      g.scale.setScalar(1.8);
+      fly(g, { kind: 'unicorn', legs, wl: wing(-1), wr: wing(1), hue: 0, emit: 0 });
+    }
+    const SKIN = '#f0c08a';
+    const wizard = (robe, hair, extra) => {
+      const g = new T.Group(), parts = [
+        C(bx(0.13, 0.13, 3.3, 0, 0, 0.2), '#8a5a2b'), C(bx(0.26, 0.26, 0.2, 0, 0, -1.4), '#5a3a1a'), C(bx(0.62, 0.55, 1.0, 0, 0, -1.95), '#e2bd62'),
+        C(bx(0.82, 1.0, 0.6, 0, 0.78, -0.25), robe), C(bx(0.86, 0.55, 0.9, 0, 0.12, -0.15), robe),
+        C(bx(0.22, 0.2, 0.75, -0.42, 0.62, 0.15), robe), C(bx(0.22, 0.2, 0.75, 0.42, 0.62, 0.15), robe),
+        C(bx(0.2, 0.2, 0.2, -0.2, 0.22, 0.62), SKIN), C(bx(0.2, 0.2, 0.2, 0.2, 0.22, 0.62), SKIN),
+        C(bx(0.64, 0.62, 0.6, 0, 1.6, -0.2), SKIN),
+        C(bx(0.09, 0.12, 0.05, -0.15, 1.65, 0.11), '#1a1410'), C(bx(0.09, 0.12, 0.05, 0.15, 1.65, 0.11), '#1a1410')
+      ];
+      if (hair) parts.push(C(bx(0.68, 0.24, 0.66, 0, 1.94, -0.22), hair), C(bx(0.68, 0.4, 0.2, 0, 1.72, -0.5), hair));
+      mesh(parts.concat(extra), g);
+      g.scale.setScalar(1.4);
+      return g;
+    };
+    /* a young wizard with round glasses and a striped scarf */
+    fly(wizard('#1c1c2a', '#17110c', [
+      C(bx(0.2, 0.18, 0.04, -0.15, 1.65, 0.12), '#2b2b2b'), C(bx(0.2, 0.18, 0.04, 0.15, 1.65, 0.12), '#2b2b2b'),
+      C(bx(0.12, 0.1, 0.05, -0.15, 1.65, 0.135), '#cfe7ff'), C(bx(0.12, 0.1, 0.05, 0.15, 1.65, 0.135), '#cfe7ff'),
+      C(bx(0.72, 0.2, 0.68, 0, 1.25, -0.22), '#8c1d2c'), C(bx(0.74, 0.07, 0.7, 0, 1.25, -0.22), '#e4b23d'),
+      C(bx(0.18, 0.62, 0.12, 0.22, 1.0, -0.6), '#8c1d2c'), C(bx(0.19, 0.07, 0.13, 0.22, 0.9, -0.6), '#e4b23d')
+    ]), { kind: 'wiz', i: 0 });
+    /* a witch with long wavy hair, a pointy hat and a wand */
+    fly(wizard('#3b2257', null, [
+      C(bx(0.9, 0.32, 0.8, 0, 1.92, -0.25), '#6b3f1f'), C(bx(0.95, 1.0, 0.3, 0, 1.5, -0.6), '#6b3f1f'),
+      C(bx(0.2, 0.9, 0.62, -0.42, 1.48, -0.25), '#6b3f1f'), C(bx(0.2, 0.9, 0.62, 0.42, 1.48, -0.25), '#6b3f1f'),
+      C(bx(1.2, 0.08, 1.2, 0, 2.08, -0.22), '#22172e'), C(cone(0.42, 1.2, 0, 2.7, -0.3, -0.25), '#22172e'),
+      C(bx(0.06, 0.06, 0.75, 0.24, 0.5, 0.75), '#d9b98a')
+    ]), { kind: 'wiz', i: 1 });
+    /* an old wizard with a tall starry hat and a long white beard */
+    fly(wizard('#4c2f9a', null, [
+      C(bx(0.6, 0.9, 0.18, 0, 1.12, 0.12), '#f4f4f4'), C(bx(0.62, 0.18, 0.2, 0, 1.45, 0.12), '#f4f4f4'),
+      C(bx(1.2, 0.08, 1.2, 0, 1.95, -0.2), '#3a2480'), C(cone(0.44, 1.7, 0, 2.8, -0.25, -0.2), '#3a2480'),
+      C(bx(0.14, 0.14, 0.06, 0.18, 2.5, 0), '#ffd34d'), C(bx(0.12, 0.12, 0.06, -0.14, 2.95, -0.1), '#ffd34d'), C(bx(0.1, 0.1, 0.06, 0.06, 3.3, -0.2), '#ffd34d')
+    ]), { kind: 'wiz', i: 2 });
+    { /* the snowy owl with a letter */
+      const g = new T.Group();
+      mesh([
+        C(bx(0.8, 0.95, 0.75), '#f7f7f2'), C(bx(0.78, 0.6, 0.7, 0, 0.72, 0.05), '#fbfbf7'),
+        C(bx(0.2, 0.2, 0.06, -0.18, 0.78, 0.41), '#ffcc33'), C(bx(0.2, 0.2, 0.06, 0.18, 0.78, 0.41), '#ffcc33'),
+        C(bx(0.09, 0.09, 0.07, -0.18, 0.78, 0.43), '#1b1b1b'), C(bx(0.09, 0.09, 0.07, 0.18, 0.78, 0.43), '#1b1b1b'),
+        C(bx(0.12, 0.14, 0.14, 0, 0.6, 0.45), '#e0a030'),
+        C(bx(0.12, 0.1, 0.12, -0.2, 0.15, 0.36), '#5a5a5a'), C(bx(0.12, 0.1, 0.12, 0.2, -0.15, 0.36), '#5a5a5a'),
+        C(bx(0.7, 0.06, 0.5, 0, -0.62, 0.15), '#fff3d6'), C(bx(0.14, 0.08, 0.14, 0, -0.58, 0.2), '#c0392b')
+      ], g);
+      const wing = s => { const p = new T.Group(); p.position.set(s * 0.38, 0.25, 0); mesh([C(bx(1.1, 0.08, 0.6, s * 0.55, 0, 0), '#f1f1ea'), C(bx(0.5, 0.07, 0.4, s * 1.25, 0, -0.08), '#e4e4dc')], p); g.add(p); return p; };
+      g.scale.setScalar(1.6);
+      fly(g, { kind: 'owl', wl: wing(-1), wr: wing(1) });
+    }
+    { /* the golden winged ball */
+      const g = new T.Group();
+      g.add(new T.Mesh(new T.SphereGeometry(0.32, 14, 10), new T.MeshLambertMaterial({ color: '#ffcf3a', emissive: '#7a5200' })));
+      const wm = new T.MeshBasicMaterial({ color: '#f5f0e6', transparent: true, opacity: 0.85, side: T.DoubleSide });
+      const wing = s => { const p = new T.Group(); p.position.set(s * 0.3, 0.05, 0); p.add(new T.Mesh(new T.PlaneGeometry(0.95, 0.36).translate(s * 0.47, 0, 0).rotateX(-Math.PI / 2), wm)); g.add(p); return p; };
+      const halo = new T.Sprite(new T.SpriteMaterial({ map: glow, color: '#ffd45a', transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+      halo.scale.set(2.6, 2.6, 1); g.add(halo);
+      fly(g, { kind: 'ball', wl: wing(-1), wr: wing(1) });
+    }
+  }
+  const fA = new T.Vector3(), fB = new T.Vector3(), fC = new T.Vector3(), fTail = new T.Vector3(), fCol = new T.Color();
+  function flyPath(f, ct, out) {
+    const r0 = Math.max(32, R);
+    if (f.kind === 'unicorn') { const u = ct * 0.075; out.set(Math.sin(u) * (r0 - 7) + Math.sin(u * 2.7) * 7, 13.5 + Math.sin(u * 1.9) * 4 + Math.sin(u * 4.3) * 1.2, Math.cos(u) * (r0 - 7) * 0.92 + Math.cos(u * 2.3) * 6); }
+    else if (f.kind === 'owl') { const u = -ct * 0.06 + 2; out.set(Math.sin(u) * (r0 - 10), 10.5 + Math.sin(ct * 0.7) * 0.8, Math.cos(u) * (r0 - 10)); }
+    else if (f.kind === 'ball') out.set(Math.sin(ct * 0.53) * 20 + Math.sin(ct * 1.7) * 6, 4.6 + Math.sin(ct * 0.9) * 2 + Math.sin(ct * 2.3) * 0.8, Math.cos(ct * 0.41) * 20 + Math.cos(ct * 1.33) * 7);
+    else if (f.i === 0) { flyPath(BALL, ct - 1.4, out); out.y += 3.2; }
+    else if (f.i === 1) { const u = ct * 0.11 + 1; out.set(Math.sin(u) * 26 + Math.sin(u * 3) * 4, 12 + Math.sin(u * 2) * 2.5, Math.cos(u) * 26); }
+    else { const u = -ct * 0.085 + 4; out.set(Math.sin(u) * (r0 - 14), 15.5 + Math.sin(u * 2.4) * 2, Math.cos(u) * (r0 - 14) + Math.sin(u * 1.6) * 5); }
+    const d = Math.hypot(out.x, out.z); /* keep clear of the lantern tower */
+    if (d < 9) { const k = 9 / (d || 1); out.x *= k; out.z *= k; }
+    return out;
+  }
+  const BALL = flyers.find(f => f.kind === 'ball');
+  function stepSky(dt, t) {
+    const ct = Date.now() / 1000;
+    for (const f of flyers) {
+      flyPath(f, ct, fA); flyPath(f, ct + 0.25, fB); flyPath(f, ct + 0.5, fC);
+      const dx = fB.x - fA.x, dz = fB.z - fA.z, yaw = Math.atan2(dx, dz), turn = wrapA(Math.atan2(fC.x - fB.x, fC.z - fB.z) - yaw);
+      f.roll = damp(f.roll, clamp(-turn * 2.2, -0.6, 0.6), 3, dt);
+      const pitch = -Math.atan2(fB.y - fA.y, Math.hypot(dx, dz) || 1e-4) * 0.8;
+      f.g.position.copy(fA);
+      f.g.rotation.set(pitch, yaw, f.roll);
+      if (f.kind === 'unicorn') {
+        const fl = Math.sin(t * 4.5);
+        f.g.position.y += fl * 0.3;
+        f.wl.rotation.z = -(0.15 + fl * 0.6); f.wr.rotation.z = 0.15 + fl * 0.6;
+        const gl = Math.sin(t * 5);
+        f.legs[0].rotation.x = f.legs[1].rotation.x = -0.55 + gl * 0.35;
+        f.legs[2].rotation.x = f.legs[3].rotation.x = 0.5 - gl * 0.35;
+        f.emit += dt;
+        if (!RM && f.emit > 0.035) {
+          f.emit = 0;
+          f.hue = (f.hue + 0.045) % 1;
+          f.g.localToWorld(fTail.set(0, 0.2, -2.4));
+          for (let k = 0; k < 2; k++) {
+            fCol.setHSL((f.hue + k * 0.08) % 1, 0.95, 0.66);
+            addP(fTail.x + (Math.random() - 0.5) * 0.8, fTail.y + (Math.random() - 0.5) * 0.8, fTail.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.6, 1.4 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6, fCol.r, fCol.g, fCol.b, 1.7);
+          }
+        }
+      } else if (f.kind === 'owl') { const fl = Math.sin(t * 7); f.g.position.y += fl * 0.12; f.wl.rotation.z = -(0.1 + fl * 0.75); f.wr.rotation.z = 0.1 + fl * 0.75; }
+      else if (f.kind === 'ball') { const fl = Math.sin(t * 38); f.wl.rotation.z = -fl * 0.8; f.wr.rotation.z = fl * 0.8; }
+      else { f.g.position.y += Math.sin(t * 1.7 + f.i * 2) * 0.35; f.g.rotation.z += Math.sin(t * 1.3 + f.i) * 0.06; }
+    }
+  }
+
   /* ---------- controls ---------- */
   const keys = new Set();
   const P = new T.Vector3(0, 0, 18), V = new T.Vector3();
   let heading = 0, vy = 0, onGround = true, phase = 0, jumpReq = false, playing = false, moved = false, flyIn = 0, attract = 0.4, activeOn = true, near = null, homeSpot = null;
-  const cam = { yaw: Math.PI, pitch: 0.42, dist: 11.5 };
+  const cam = { yaw: Math.PI, pitch: 0.36, dist: 11.5 };
   const joy = { on: false, id: null, x: 0, y: 0, cx: 0, cy: 0 };
   const ptrs = new Map();
   const rc = new T.Raycaster(), ndc = new T.Vector2(), camPos = new T.Vector3(), dirV = new T.Vector3(), orig = new T.Vector3();
@@ -682,7 +837,7 @@ function create(root, hooks) {
   joyEl.className = 'joy'; joyEl.hidden = true; joyEl.innerHTML = '<i></i>';
   const hint = document.createElement('p');
   hint.className = 'whint'; hint.hidden = true;
-  hint.textContent = COARSE ? 'Left thumb walks, right thumb looks around. Tap the sky for fireworks.' : 'Walk with W A S D or the arrow keys. Drag to look around, Space to jump, E to go inside, G to dance.';
+  hint.textContent = COARSE ? 'Left thumb walks, right thumb looks around. Tap the sky for fireworks.' : 'Walk with W A S D or the arrow keys. Drag to look around, Space to jump, E to go inside, G to dance, H to wave.';
   root.append(prompt, joyEl, hint);
   let hintTimer = 0;
   const showHint = () => { hint.hidden = false; hint.classList.remove('gone'); clearTimeout(hintTimer); hintTimer = setTimeout(() => hint.classList.add('gone'), 14000); };
@@ -711,6 +866,8 @@ function create(root, hooks) {
     } else if (e.code === 'KeyE' || (e.code === 'Enter' && document.activeElement === cv)) { e.preventDefault(); interact(); }
     else if (e.code === 'KeyF') fireFront();
     else if (e.code === 'KeyG') { e.preventDefault(); if (!e.repeat) nextDance(); }
+    else if (e.code === 'KeyH') { e.preventDefault(); if (!e.repeat) wave(); }
+    else if (/^Digit[1-4]$/.test(e.code)) { e.preventDefault(); if (!e.repeat) startDance(+e.code.slice(5) - 1); }
   }
   function onKeyUp(e) { keys.delete(e.code); }
   addEventListener('keydown', onKeyDown);
@@ -818,7 +975,7 @@ function create(root, hooks) {
       const a = angleOf(spot);
       spawnAt(Math.sin(a) * (R - DOOR_OUT - 1.2), Math.cos(a) * (R - DOOR_OUT - 1.2), a + Math.PI, a + Math.PI + 0.45);
     } else if (first) spawnAt(0, 18, 0, Math.PI);
-    cam.pitch = 0.42; cam.dist = 11.5;
+    cam.pitch = 0.36; cam.dist = 11.5;
     flyIn = first ? 1.6 : 0;
     if (!first) snapCam();
     setNear(null);
@@ -829,7 +986,7 @@ function create(root, hooks) {
     if (!playing) { playing = true; hooks.playing?.(); }
     const a = angleOf(spot);
     spawnAt(Math.sin(a) * (R - DOOR_OUT - 1.0), Math.cos(a) * (R - DOOR_OUT - 1.0), a, a + Math.PI);
-    cam.pitch = 0.38; cam.dist = 10;
+    cam.pitch = 0.34; cam.dist = 10;
     snapCam();
     root.classList.remove('blink'); void root.offsetWidth; root.classList.add('blink');
   }
@@ -838,7 +995,7 @@ function create(root, hooks) {
     playing = true;
     const a = angleOf(spot);
     spawnAt(Math.sin(a) * (R - DOOR_OUT - 0.6), Math.cos(a) * (R - DOOR_OUT - 0.6), a + Math.PI, a + Math.PI + 0.35);
-    cam.pitch = 0.42; cam.dist = 10;
+    cam.pitch = 0.36; cam.dist = 10;
     snapCam();
   }
 
@@ -896,13 +1053,30 @@ function create(root, hooks) {
      so the character eases into a dance, between moves and back to walking without a jump. */
   const DANCES = ['Bounce', 'Spin', 'Bhangra', 'Disco'], BEATS = 2; /* 120 beats a minute */
   const NEU = { lNx: 0, lPx: 0, lNz: 0, lPz: 0, aNx: 0, aPx: 0, aNz: -0.06, aPz: 0.06, aNy: 0.98, aPy: 0.98, tY: 1, tX: 0, tZ: 0, hX: 0, hY: 0, hZ: 0, gY: 0, sk: 1 };
-  const WK = { ...NEU }, D1 = { ...NEU }, D2 = { ...NEU }, OUT = { ...NEU };
-  let dancing = false, dm = 0, pm = -1, mw = 1, dw = 0, beatT = 0, spinA = 0;
-  function nextDance() {
+  const WK = { ...NEU }, D1 = { ...NEU }, D2 = { ...NEU }, OUT = { ...NEU }, WV = { ...NEU };
+  let dancing = false, dm = 0, pm = -1, mw = 1, dw = 0, beatT = 0, spinA = 0, waveT = 0, wvw = 0;
+  function startDance(i) {
     if (!playing) { play(null); hooks.playing?.(); }
-    if (dancing) { pm = dm; dm = (dm + 1) % DANCES.length; mw = 0; }
-    else { dancing = true; pm = -1; mw = 1; if (dw < 0.05) beatT = 0; }
+    waveT = 0;
+    i = ((Math.round(+i || 0) % DANCES.length) + DANCES.length) % DANCES.length;
+    if (dancing) { if (i !== dm) { pm = dm; dm = i; mw = 0; } }
+    else { dancing = true; pm = -1; mw = 1; dm = i; if (dw < 0.05) beatT = 0; }
     hooks.dance?.(DANCES[dm]);
+  }
+  function nextDance() { startDance(dancing ? dm + 1 : dm); }
+  /* the Hi emote: right hand up and waving for a few seconds, over whatever else you are doing, with a bubble everyone sees */
+  function wave() {
+    if (!playing) { play(null); hooks.playing?.(); }
+    stopDance();
+    waveT = 2.8;
+    bubble(av, '\u{1F44B} Hi!');
+  }
+  function waveOver(F, w, t, o) {
+    Object.assign(o, F);
+    const q = Math.sin(t * 10);
+    o.aPz += (2.55 + q * 0.38 - o.aPz) * w; o.aPx += (-0.22 - o.aPx) * w;
+    o.hZ += (-0.1 - o.hZ) * w; o.hY += (0.18 - o.hY) * w; o.tZ += (0.05 - o.tZ) * w;
+    return o;
   }
   function stopDance() { if (!dancing) return; dancing = false; hooks.dance?.(null); }
   const mix = (a, b, k, o) => { for (const n in NEU) o[n] = a[n] + (b[n] - a[n]) * k; return o; };
@@ -974,6 +1148,9 @@ function create(root, hooks) {
     } else dw = 0;
     if (dancing && dm === 1) spinA = (spinA + dt * TAU * BEATS / 2) % TAU;
     else if (spinA) { const to = spinA < Math.PI ? 0 : TAU, st = dt * 16; spinA = Math.abs(to - spinA) <= st ? 0 : spinA + Math.sign(to - spinA) * st; }
+    if (waveT > 0) waveT -= dt;
+    wvw = damp(wvw, waveT > 0 ? 1 : 0, waveT > 0 ? 12 : 8, dt);
+    if (wvw > 0.002) F = waveOver(F, wvw, t, WV); else wvw = 0;
     pose(av, F, P.x, P.y, P.z, heading + spinA);
     av.g.visible = av.shadow.visible = playing;
   }
@@ -988,11 +1165,13 @@ function create(root, hooks) {
     if (!s) { if (o) dropOther(o); return; }
     const x = clamp(+s.x || 0, -400, 400), z = clamp(+s.z || 0, -400, 400), y = clamp(+s.y || 0, 0, 25), r = +s.r || 0;
     if (!o) {
-      o = { id, a: makeAv(), x, z, y, h: r, tx: x, tz: z, ty: y, th: r, m: 0, dm: 0, pm: -1, mw: 1, dw: 0, beat: 0, spin: 0, sp: 0, ph: Math.random() * TAU, seed: Math.random() * 9, heard: 0, look: '', WK: { ...NEU }, D1: { ...NEU }, D2: { ...NEU }, OUT: { ...NEU } };
+      o = { id, a: makeAv(), x, z, y, h: r, tx: x, tz: z, ty: y, th: r, m: 0, dm: 0, pm: -1, mw: 1, dw: 0, beat: 0, spin: 0, wv: false, wvw: 0, sp: 0, ph: Math.random() * TAU, seed: Math.random() * 9, heard: 0, look: '', WK: { ...NEU }, D1: { ...NEU }, D2: { ...NEU }, OUT: { ...NEU }, WV: { ...NEU } };
       others.set(id, o);
     } else if (Math.hypot(x - o.x, z - o.z) > 14) { o.x = x; o.z = z; } /* a jump across town: no gliding through houses */
     o.tx = x; o.tz = z; o.ty = y; o.th = r;
-    const m = clamp(Math.round(+s.m || 0), 0, DANCES.length);
+    const raw = Math.round(+s.m || 0), wav = raw === 5, m = wav ? 0 : clamp(raw, 0, DANCES.length);
+    if (wav && !o.wv) bubble(o.a, '\u{1F44B} Hi!');
+    o.wv = wav;
     if (m !== o.m) {
       if (m) {
         if (o.m && o.dw > 0.05) { o.pm = o.dm; o.mw = 0; } else { o.pm = -1; o.mw = 1; if (o.dw < 0.05) o.beat = 0; }
@@ -1034,6 +1213,8 @@ function create(root, hooks) {
       } else o.dw = 0;
       if (o.m && o.dm === 1) o.spin = (o.spin + dt * TAU * BEATS / 2) % TAU;
       else if (o.spin) { const to = o.spin < Math.PI ? 0 : TAU, st = dt * 16; o.spin = Math.abs(to - o.spin) <= st ? 0 : o.spin + Math.sign(to - o.spin) * st; }
+      o.wvw = damp(o.wvw, o.wv ? 1 : 0, o.wv ? 12 : 8, dt);
+      if (o.wvw > 0.002) F = waveOver(F, o.wvw, t + o.seed, o.WV); else o.wvw = 0;
       pose(a, F, o.x, o.y, o.z, o.h + o.spin);
       bubbleTick(a, now);
     }
@@ -1043,7 +1224,7 @@ function create(root, hooks) {
   const sent = { x: 1e9, z: 0, r: 0, y: 0, m: -1 };
   function sendPos(now) {
     if (!hooks.pos || !playing) return;
-    const m = dancing ? dm + 1 : 0, dx = P.x - sent.x, dz = P.z - sent.z;
+    const m = dancing ? dm + 1 : waveT > 0 ? 5 : 0, dx = P.x - sent.x, dz = P.z - sent.z;
     const changed = dx * dx + dz * dz > 0.0025 || Math.abs(wrapA(heading - sent.r)) > 0.04 || Math.abs(P.y - sent.y) > 0.04 || m !== sent.m;
     if (now - sentAt < (changed ? 110 : 12000)) return;
     sentAt = now; sent.x = P.x; sent.z = P.z; sent.r = heading; sent.y = P.y; sent.m = m;
@@ -1094,6 +1275,7 @@ function create(root, hooks) {
     if (playing) { move(dt); checkNear(); }
     animate(dt, t);
     stepOthers(dt, t, now);
+    stepSky(dt, t);
     bubbleTick(av, now);
     sendPos(now);
     updateCam(dt);
@@ -1166,7 +1348,9 @@ function create(root, hooks) {
     setHouses, setMe, setClock, flare, storm, play, goTo, placeOutside, active, fireFront,
     boom: (p, label, vol) => launch(p, label, vol),
     jump: () => { if (!playing) { play(null); hooks.playing?.(); } jumpReq = true; },
-    dance: () => nextDance(),
+    dance: i => (i === undefined || i === null ? nextDance() : startDance(typeof i === 'string' ? Math.max(0, DANCES.indexOf(i)) : i)),
+    wave: () => wave(),
+    dances: () => DANCES.slice(),
     stopDance: () => stopDance(),
     dancing: () => (dancing ? DANCES[dm] : null),
     remote,
@@ -1178,7 +1362,7 @@ function create(root, hooks) {
       if (!s || typeof s !== 'object') return;
       const n = (v, d) => (Number.isFinite(+v) ? +v : d);
       spawnAt(n(s.x, 0), n(s.z, 18), n(s.h, 0), n(s.yaw, Math.PI));
-      cam.pitch = clamp(n(s.pitch, 0.42), 0.08, 1.2); cam.dist = clamp(n(s.dist, 11.5), 5, 26);
+      cam.pitch = clamp(n(s.pitch, 0.36), 0.08, 1.2); cam.dist = clamp(n(s.dist, 11.5), 5, 26);
       if (s.on) { playing = true; snapCam(); }
     },
     destroy() {

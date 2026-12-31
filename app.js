@@ -817,6 +817,7 @@ function cta2Click() {
 const GL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
 const W = { api: null, state: 'off', want: GL && ls.get('yl-view') !== '2d', snap: null };
 const mode3d = () => W.want && W.state !== 'failed';
+if (/[?&]debug\b/.test(location.search)) window.__yl = { W }; /* for testing only: ?debug lets the console reach the 3D town */
 const w3 = () => mode3d() && !!W.api;
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.async = false; s.onload = res; s.onerror = () => rej(new Error('could not load ' + src)); document.head.append(s); });
@@ -858,16 +859,31 @@ function setMode(on) {
   renderAll();
 }
 function onPlaying() { $('#lane').classList.add('playing'); }
+/* Emotes: Hi (a wave with a bubble) and the four dances; everyone in the town sees them on your character */
+function toggleEmotes(open) {
+  const t = $('#emo');
+  open = open ?? t.hidden;
+  t.hidden = !open;
+  $('#hDance').setAttribute('aria-expanded', String(open));
+  if (open) { document.querySelector('.whint')?.classList.add('gone'); t.querySelector(`[data-emo="${W.api?.dancing() || 'wave'}"]`)?.focus({ preventScroll: true }); }
+}
+function emote(k, click) {
+  if (!w3()) return;
+  if (k === 'wave') W.api.wave(); else W.api.dance(k);
+  onPlaying();
+  toggleEmotes(false);
+  if (click) $('#wcv').focus({ preventScroll: true });
+}
 let danceTold = false;
 function onDance(name) {
   const b = $('#hDance');
   b.classList.toggle('on', !!name);
-  b.querySelector('span').textContent = name || 'Dance';
-  b.setAttribute('aria-label', name ? `Dancing: ${name}. Next move` : 'Dance');
-  b.title = name ? `${name}! Next move (G)` : 'Dance (G)';
+  b.querySelector('span').textContent = name || 'Emotes';
+  b.setAttribute('aria-label', name ? `Emotes. Dancing: ${name}` : 'Emotes');
+  for (const x of document.querySelectorAll('#emo [data-emo]')) x.classList.toggle('on', x.dataset.emo === name);
   if (!name) return;
   onPlaying();
-  if (!danceTold) { danceTold = true; toast(`${name}! ${matchMedia('(pointer: coarse)').matches ? 'Tap Dance again' : 'Press G or Dance again'} for the next move. Walk to stop.`, { ms: 4600 }); }
+  if (!danceTold) { danceTold = true; toast(`${name}! Everyone in the town sees you dance. Pick another move in Emotes${matchMedia('(pointer: coarse)').matches ? '' : ' or press G'}, or walk to stop.`, { ms: 5200 }); }
   else if (matchMedia('(max-width: 700px)').matches) toast(name, { ms: 1300 });
 }
 function playWorld(atHome) {
@@ -1982,7 +1998,10 @@ function bindUI() {
   $('#hFire').onclick = () => { if (w3()) W.api.fireFront(); };
   $('#h2d').onclick = () => setMode(false);
   $('#hJump').onclick = () => { if (w3()) W.api.jump(); };
-  $('#hDance').onclick = e => { if (!w3()) return; W.api.dance(); if (e.detail) $('#wcv').focus({ preventScroll: true }); };
+  $('#hDance').onclick = () => { if (w3()) toggleEmotes(); };
+  $('#emo').onclick = e => { const b = e.target.closest('[data-emo]'); if (b) emote(b.dataset.emo, e.detail); };
+  document.addEventListener('pointerdown', e => { if (!$('#emo').hidden && !e.target.closest('#emo, #hDance')) toggleEmotes(false); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#emo').hidden) { toggleEmotes(false); $('#hDance').focus(); } });
   $('#back').onclick = goLane;
   $('#houses').addEventListener('click', housesClick);
   $('#houses').addEventListener('keydown', e => { if (e.target === e.currentTarget && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); scrollHouses(e.key === 'ArrowRight' ? 1 : -1); } });
