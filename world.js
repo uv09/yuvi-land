@@ -6,6 +6,7 @@
 (() => {
 'use strict';
 const T = window.THREE;
+const KIT = window.AvatarKit, SCN = window.TownScenery; /* avatar.js: the characters; scenery.js: the sky, light and cosy corners */
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -17,7 +18,7 @@ const FT = '"Baloo 2", Nunito, sans-serif', FB = 'Nunito, "Segoe UI", sans-serif
 const GOLD = '#ffc14d', ROSE = '#ff5f8f', INK = '#fff3e3';
 
 function supported() {
-  if (!T) return false;
+  if (!T || !window.AvatarKit || !window.TownScenery) return false;
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
 }
 
@@ -142,19 +143,18 @@ function create(root, hooks) {
   const renderer = new T.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   let dpr = Math.min(window.devicePixelRatio || 1, COARSE ? 1.5 : 2);
   renderer.setPixelRatio(dpr);
-  renderer.setClearColor(0x06161f, 1);
+  renderer.setClearColor(0x8f6f9a, 1);
   const scene = new T.Scene();
-  scene.fog = new T.Fog(0x10303d, 70, 240);
   const camera = new T.PerspectiveCamera(55, 1, 0.5, 900);
   camera.position.set(0, 34, 80);
   const lookCur = new T.Vector3(0, 6, 0);
   camera.lookAt(lookCur);
 
-  scene.add(new T.HemisphereLight(0xb8d4ff, 0x2a3d30, 0.9));
-  const moonLight = new T.DirectionalLight(0xfff1dc, 0.6);
-  moonLight.position.set(-40, 60, -30);
-  scene.add(moonLight);
-  scene.add(new T.AmbientLight(0x51607f, 0.35));
+  /* sunset light: a low warm sun with soft shadows near you (not on phones), the pink sky, a cool fill */
+  let SH = !COARSE;
+  const LT = SCN.lights(T, scene, renderer, { shadows: SH, span: 44 });
+  KIT.quality(COARSE ? 0.7 : 1);
+  const avMat = COARSE ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }) : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, side: T.DoubleSide });
 
   const glow = glowTex();
   const lamCache = new Map();
@@ -171,7 +171,7 @@ function create(root, hooks) {
     beam: basic(GOLD, { transparent: true, opacity: 0.13, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false }),
     ring: basic(GOLD, { transparent: true, opacity: 0.7, depthWrite: false }),
     pole: lam('#2f2c33'), dark: basic('#1a1410'),
-    grass: new T.MeshLambertMaterial({ map: grassTex() }),
+    grass: new T.MeshLambertMaterial({ map: SCN.grassTex(T) }), trim: new T.MeshLambertMaterial({ vertexColors: true }),
     road: new T.MeshLambertMaterial({ map: roadT }),
     plaza: new T.MeshLambertMaterial({ map: plazaT }),
     bulbs: pointsMat(1.1), glows: pointsMat(4.6), lanterns: pointsMat(2.6),
@@ -179,40 +179,8 @@ function create(root, hooks) {
     flies: pointsMat(0.7)
   };
 
-  /* ---------- sky ---------- */
-  {
-    const g = new T.SphereGeometry(420, 32, 16), p = g.attributes.position, cols = [];
-    const top = new T.Color('#030d16'), mid = new T.Color('#0b2433'), hor = new T.Color('#1d4b5a'), c = new T.Color();
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i) / 420;
-      if (y > 0.25) c.copy(mid).lerp(top, (y - 0.25) / 0.75); else c.copy(hor).lerp(mid, clamp((y + 0.05) / 0.3, 0, 1));
-      cols.push(c.r, c.g, c.b);
-    }
-    g.setAttribute('color', new T.Float32BufferAttribute(cols, 3));
-    const sky = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false }));
-    sky.renderOrder = -2;
-    scene.add(sky);
-    const r = rng(7), small = [], big = [];
-    for (let i = 0; i < 1600; i++) {
-      const u = 0.06 + r() * 0.94, a = r() * TAU, s = Math.sqrt(1 - u * u);
-      (r() < 0.08 ? big : small).push(Math.cos(a) * s * 400, u * 400, Math.sin(a) * s * 400);
-    }
-    for (const [list, size] of [[small, 1.5], [big, 2.8]]) {
-      const sg = new T.BufferGeometry();
-      sg.setAttribute('position', new T.Float32BufferAttribute(list, 3));
-      scene.add(new T.Points(sg, new T.PointsMaterial({ color: 0xffffff, size, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85, depthWrite: false })));
-    }
-    const mc = cnv(256, 256), mg = mc.getContext('2d');
-    let rg = mg.createRadialGradient(128, 128, 30, 128, 128, 128);
-    rg.addColorStop(0, 'rgba(255,225,160,.35)'); rg.addColorStop(1, 'rgba(255,225,160,0)');
-    mg.fillStyle = rg; mg.fillRect(0, 0, 256, 256);
-    rg = mg.createRadialGradient(112, 110, 6, 128, 128, 52);
-    rg.addColorStop(0, '#fffaf0'); rg.addColorStop(0.6, '#ffe7b0'); rg.addColorStop(1, '#f0c473');
-    mg.fillStyle = rg; mg.beginPath(); mg.arc(128, 128, 50, 0, TAU); mg.fill();
-    const moon = new T.Sprite(new T.SpriteMaterial({ map: texOf(mc), fog: false, depthWrite: false, transparent: true }));
-    moon.position.set(-150, 190, -300); moon.scale.set(120, 120, 1);
-    scene.add(moon);
-  }
+  /* ---------- the sky at sunset, with the moon and the first stars (scenery.js) ---------- */
+  const SKY = SCN.sky(T, scene, { fog: 0x8f6f9a, near: 75, far: 270, rm: RM });
 
   /* ---------- the countdown above the tower ---------- */
   const clockC = cnv(1024, 400), clockT = texOf(clockC);
@@ -236,12 +204,13 @@ function create(root, hooks) {
   setClock('2027', '');
 
   /* ---------- the land: ground, roads, plaza, tower, lights, trees ---------- */
-  let R = 0, slots = 24, env = null, obst = [], bulbGeo = null, bulbBase = null, flyGeo = null, flyBase = null;
+  let R = 0, slots = 24, env = null, obst = [], propFx = null, treeFx = null, bulbGeo = null, bulbBase = null, flyGeo = null, flyBase = null;
   const tmpM = new T.Matrix4(), tmpQ = new T.Quaternion(), tmpS = new T.Vector3(), tmpP = new T.Vector3(), UP = new T.Vector3(0, 1, 0), tmpC = new T.Color();
   function buildEnv(radius) {
     if (env) { scene.remove(env); env.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
     R = radius; env = new T.Group(); obst = [];
     const add = (geo, mat) => { const m = new T.Mesh(geo, mat); env.add(m); return m; };
+    M.grass.map.repeat.set(34, 34);
     add(new T.CircleGeometry(170, 72).rotateX(-Math.PI / 2), M.grass);
     roadT.repeat.set((2 * (R - 6.2)) / 2.6, (2 * (R - 6.2)) / 2.6);
     add(new T.RingGeometry(R - 11, R - 6.2, 160, 1).rotateX(-Math.PI / 2).translate(0, 0.03, 0), M.road);
@@ -303,36 +272,37 @@ function create(root, hooks) {
     gg.setAttribute('position', new T.Float32BufferAttribute(glowP, 3)); gg.setAttribute('color', new T.Float32BufferAttribute(glowC, 3));
     env.add(new T.Points(gg, M.glows));
 
+    /* the shapes so far stand in the light: they cast shadows and catch them */
+    if (SH) env.traverse(o => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = !(o.geometry.type === 'CircleGeometry' || o.geometry.type === 'RingGeometry' || o.material === M.walk || o.material === M.lampOn); } });
+    /* the cosy corners on the lawn: a chill zone with a campfire, the pond, good vibes, the welcome arch (scenery.js) */
+    propFx = SCN.props(T, { town: 'Yuvi Land', rq: 23.5, lanes: [18, R - 14], shadows: SH, rm: RM });
+    env.add(propFx.group);
+    obst.push(...propFx.obst);
+    const inZone = (x, z, pad = 0) => propFx.zones.some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < (q.r + pad) ** 2);
     /* trees: a ring behind the houses and a few on the inner lawn */
     const r = rng(11), trees = [];
-    const clear = (x, z, m) => !trees.some(t => (t.x - x) ** 2 + (t.z - z) ** 2 < m * m);
+    const clear = (x, z, m) => !trees.some(t => (t.x - x) ** 2 + (t.z - z) ** 2 < m * m) && !inZone(x, z, 2.2);
     for (let i = 0; trees.length < 90 && i < 600; i++) {
       const a = r() * TAU, rad = R + 6.5 + r() * 22, x = Math.sin(a) * rad, z = Math.cos(a) * rad;
-      if (clear(x, z, 3.2)) trees.push({ x, z, s: 0.85 + r() * 0.6, rot: r() * TAU });
+      if (clear(x, z, 3.2)) trees.push({ x, z, s: 0.85 + r() * 0.6, rot: r() * TAU, k: r() < 0.45 ? 2 : r() < 0.25 ? 1 : 0 });
     }
     for (let i = 0; trees.length < 116 && i < 600; i++) {
       const a = r() * TAU, rad = 18.5 + r() * (R - 32), x = Math.sin(a) * rad, z = Math.cos(a) * rad;
       const nearSpoke = Math.abs(Math.sin(2 * a)) * rad < 3.4;
-      if (!nearSpoke && clear(x, z, 4) && Math.abs(rad - RL) > 2.2) trees.push({ x, z, s: 0.7 + r() * 0.45, rot: r() * TAU });
+      if (!nearSpoke && clear(x, z, 4) && Math.abs(rad - RL) > 2.2) trees.push({ x, z, s: 0.7 + r() * 0.45, rot: r() * TAU, k: r() < 0.38 ? 1 : 0 });
     }
-    const trunk = new T.InstancedMesh(new T.CylinderGeometry(0.22, 0.32, 1.6, 6).translate(0, 0.8, 0), lam('#5c3e27'), trees.length);
-    const leaf = new T.InstancedMesh(mergeGeo([new T.ConeGeometry(1.7, 2.9, 7).translate(0, 2.7, 0), new T.ConeGeometry(1.25, 2.3, 7).translate(0, 4.1, 0)]), new T.MeshLambertMaterial({ color: 0xffffff }), trees.length);
-    trees.forEach((t, i) => {
-      tmpQ.setFromAxisAngle(UP, t.rot);
-      tmpM.compose(tmpP.set(t.x, 0, t.z), tmpQ, tmpS.set(t.s, t.s, t.s));
-      trunk.setMatrixAt(i, tmpM); leaf.setMatrixAt(i, tmpM);
-      leaf.setColorAt(i, tmpC.setHSL(0.34 + r() * 0.07, 0.42, 0.2 + r() * 0.1));
-      obst.push({ x: t.x, z: t.z, r: 0.45 * t.s + 0.2 });
-    });
-    trunk.instanceMatrix.needsUpdate = true; leaf.instanceMatrix.needsUpdate = true;
-    if (leaf.instanceColor) leaf.instanceColor.needsUpdate = true;
-    env.add(trunk, leaf);
+    /* fairy lights on the trees closest to the plaza */
+    trees.filter(t => Math.hypot(t.x, t.z) < 30).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).slice(0, 7).forEach(t => { t.lit = true; });
+    trees.forEach(t => obst.push({ x: t.x, z: t.z, r: 0.45 * t.s + 0.2 }));
+    treeFx = SCN.trees(T, trees, { shadows: SH, rm: RM });
+    env.add(treeFx.group);
 
     /* flowers in the grass, fireflies above it */
     const fp = [], fc = [], fpal = ['#ff9fb8', '#ffd36b', '#ffffff', '#c3b1ff', '#ff7b6b'].map(c => new T.Color(c));
     for (let i = 0; i < 700; i++) {
       const inner = i < 300, a = r() * TAU, rad = inner ? 15.5 + r() * (R - 28) : R + 4.5 + r() * 26;
       if (inner && Math.abs(Math.sin(2 * a)) * rad < 2.2) continue;
+      if (inZone(Math.sin(a) * rad, Math.cos(a) * rad, 0.5)) continue;
       fp.push(Math.sin(a) * rad, 0.12, Math.cos(a) * rad);
       const c = fpal[Math.floor(r() * fpal.length)]; fc.push(c.r, c.g, c.b);
     }
@@ -367,7 +337,22 @@ function create(root, hooks) {
     bands: mergeGeo([bx(H.w + 0.08, H.h + 0.06, 0.8, 0, H.b + H.h / 2, 0), bx(H.w + 0.08, 0.7, H.d + 0.08, 0, TOP - 0.45, 0)]),
     bow: mergeGeo([new T.TorusGeometry(0.85, 0.27, 8, 18).rotateZ(0.6).translate(-0.75, 0.6, 0), new T.TorusGeometry(0.85, 0.27, 8, 18).rotateZ(-0.6).translate(0.75, 0.6, 0), new T.SphereGeometry(0.42, 12, 8).translate(0, 0.4, 0)]),
     beam: new T.CylinderGeometry(1.25, 1.25, 80, 18, 1, true).translate(0, 40 + TOP, 0),
-    ring: new T.RingGeometry(1.0, 1.5, 40).rotateX(-Math.PI / 2).translate(0, 0.08, DOOR_OUT)
+    ring: new T.RingGeometry(1.0, 1.5, 40).rotateX(-Math.PI / 2).translate(0, 0.08, DOOR_OUT),
+    /* white window frames and sills, flower boxes under the front windows, and a frame round the door */
+    trim: (() => {
+      const W = '#f1e8da', P = [], fz = H.d / 2, fl = ['#ff8fb8', '#ffd34d', '#ffffff', '#c3b1ff', '#ff7b6b'];
+      for (const x of [-1.95, 1.95]) {
+        P.push([bx(1.58, 0.13, 0.16, x, 3.64, fz + 0.06), W], [bx(1.74, 0.1, 0.32, x, 2.27, fz + 0.12), W], [bx(0.13, 1.4, 0.16, x - 0.74, 2.95, fz + 0.06), W], [bx(0.13, 1.4, 0.16, x + 0.74, 2.95, fz + 0.06), W], [bx(0.06, 1.25, 0.12, x, 2.95, fz + 0.08), W], [bx(1.35, 0.06, 0.12, x, 2.95, fz + 0.08), W]);
+        P.push([bx(1.5, 0.32, 0.34, x, 2.02, fz + 0.2), '#7a4a2b']);
+        for (let i = 0; i < 6; i++) P.push([new T.SphereGeometry(0.13, 8, 6).translate(x - 0.6 + i * 0.24, 2.27, fz + 0.22 + (i % 2) * 0.06), fl[i % 5]], [new T.SphereGeometry(0.11, 8, 6).translate(x - 0.5 + i * 0.22, 2.24, fz + 0.12), '#4f8a3c']);
+      }
+      for (const s of [-1, 1]) {
+        const x = s * (H.w / 2 + 0.06);
+        P.push([bx(0.16, 0.13, 1.58, x, 3.64, 0), W], [bx(0.3, 0.1, 1.74, x + s * 0.08, 2.27, 0), W], [bx(0.16, 1.4, 0.13, x, 2.95, -0.74), W], [bx(0.16, 1.4, 0.13, x, 2.95, 0.74), W]);
+      }
+      P.push([bx(1.78, 0.18, 0.18, 0, H.b + 2.56, fz + 0.06), W], [bx(0.18, 2.5, 0.18, -0.8, H.b + 1.25, fz + 0.06), W], [bx(0.18, 2.5, 0.18, 0.8, H.b + 1.25, fz + 0.06), W]);
+      return mergeCol(P);
+    })()
   };
   const houses = new Map();
   let bodies = [];
@@ -384,8 +369,9 @@ function create(root, hooks) {
     const g = new T.Group(), parts = [];
     const add = (geo, mat, pick) => { const m = new T.Mesh(geo, mat); g.add(m); if (pick) { m.userData.spot = h.spot; parts.push(m); } return m; };
     const rs = ROOFTOP[h.rs] ? h.rs : 'gable', roofM = lam(h.roof || '#c2385a');
-    add(G.shadow, M.shadow);
+    if (!SH) add(G.shadow, M.shadow);
     add(G.plinth, M.plinth);
+    add(G.trim, M.trim);
     add(G.walk, M.walk);
     add(G.body, lam(h.wall || '#ff8fab'), true);
     if (rs === 'gable') { add(G.gable, roofM, true); add(G.chimney, M.chimney); }
@@ -404,6 +390,7 @@ function create(root, hooks) {
     const sign = signFor(h);
     sign.position.y = (rs === 'flat' ? TOP + 2.0 : ROOFTOP[rs]) + 2.2;
     g.add(sign);
+    if (SH) g.traverse(o => { if (o.isMesh && !o.material.transparent && o.material !== M.doorway && o.material !== M.lampOn && o.material !== M.winLit) { o.castShadow = true; o.receiveShadow = true; } });
     return { g, parts, pivot, sign, beam, ring, h, sig: sigOf(h), open: 0, x: 0, z: 0, rot: 0, dx: 0, dz: 0 };
   }
   function place(rec) {
@@ -454,57 +441,36 @@ function create(root, hooks) {
   }
 
   /* ---------- characters: yours, and everyone else walking the town ----------
-     Every character is built from the same shared shapes; only the shirt and scarf colours are its own. */
-  let AVG = null;
-  function avGeo() {
-    if (AVG) return AVG;
-    const sk = new T.CylinderGeometry(0.72, 0.98, 0.62, 4, 1).toNonIndexed();
-    sk.rotateY(Math.PI / 4); sk.scale(1, 1, 0.64); sk.translate(0, -0.22, 0); sk.computeVertexNormals();
-    AVG = {
-      pants: bx(0.38, 0.9, 0.42, 0, -0.45, 0), shoe: bx(0.4, 0.2, 0.52, 0, -0.92, 0.05),
-      body: bx(0.98, 1.05, 0.56, 0, 0.52, 0),
-      scarf: mergeGeo([bx(1.04, 0.2, 0.62, 0, 1.03, 0), bx(0.26, 0.5, 0.1, 0.24, 0.76, 0.33)]),
-      skirt: sk, /* the girl's dress: a flared skirt in the shirt colour, hung from the waist so it bobs with her */
-      face: bx(0.8, 0.76, 0.76, 0, 0.38, 0),
-      feat: mergeGeo([bx(0.1, 0.15, 0.04, -0.18, 0.42, 0.39), bx(0.1, 0.15, 0.04, 0.18, 0.42, 0.39), bx(0.22, 0.05, 0.04, 0, 0.22, 0.39)]),
-      /* short hair with a little quiff (boy), or long hair, fringe, bow and blush (girl) */
-      hairB: mergeGeo([bx(0.86, 0.24, 0.82, 0, 0.8, 0), bx(0.86, 0.55, 0.22, 0, 0.5, -0.32), bx(0.44, 0.14, 0.22, 0.14, 0.92, 0.28)]),
-      hairG: mergeGeo([bx(0.88, 0.26, 0.84, 0, 0.8, 0), bx(0.9, 1.08, 0.24, 0, 0.3, -0.34), bx(0.14, 0.8, 0.56, -0.45, 0.4, -0.06), bx(0.14, 0.8, 0.56, 0.45, 0.4, -0.06), bx(0.8, 0.13, 0.08, 0, 0.67, 0.37)]),
-      bow: mergeGeo([bx(0.18, 0.16, 0.1, 0.17, 0.97, 0.12), bx(0.18, 0.16, 0.1, 0.43, 0.97, 0.12), bx(0.09, 0.11, 0.13, 0.3, 0.97, 0.12)]),
-      blush: mergeGeo([bx(0.13, 0.06, 0.03, -0.26, 0.29, 0.39), bx(0.13, 0.06, 0.03, 0.26, 0.29, 0.39)]),
-      sleeve: bx(0.3, 0.86, 0.34, 0, -0.43, 0), hand: bx(0.28, 0.22, 0.3, 0, -0.95, 0),
-      shadow: new T.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2)
-    };
-    return AVG;
-  }
+     Everyone dresses their own character in the studio (avatar.js builds it from their look code). Parts in the same
+     colours are built once and shared, and every character uses one material, so a crowd stays light. */
+  const shadowG = new T.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2);
   function makeAv() {
-    const G = avGeo(), g = new T.Group(), skin = lam('#d9a066'), hair = lam('#24170f'), pants = lam('#2d3b5e'), shoe = lam('#1b1b22');
-    const shirt = new T.MeshLambertMaterial({ color: '#8fc3ff' }), scarf = new T.MeshLambertMaterial({ color: ROSE });
-    const mk = (geo, mat, parent) => { const m = new T.Mesh(geo, mat); parent.add(m); return m; };
-    const leg = x => { const p = new T.Group(); p.position.set(x, 1.0, 0); mk(G.pants, pants, p); mk(G.shoe, shoe, p); g.add(p); return p; };
-    const legN = leg(-0.22), legP = leg(0.22);
-    const torso = new T.Group(); torso.position.y = 1.0; g.add(torso);
-    mk(G.body, shirt, torso); mk(G.scarf, scarf, torso);
-    const skirt = new T.Group(); torso.add(skirt); mk(G.skirt, shirt, skirt);
-    const head = new T.Group(); head.position.y = 1.12; torso.add(head);
-    mk(G.face, skin, head); mk(G.feat, M.dark, head);
-    const hairB = new T.Group(), hairG = new T.Group(); head.add(hairB, hairG);
-    mk(G.hairB, hair, hairB);
-    mk(G.hairG, hair, hairG); mk(G.bow, scarf, hairG); mk(G.blush, lam('#ff8fa3'), hairG);
-    hairG.visible = skirt.visible = false;
-    const arm = x => { const p = new T.Group(); p.position.set(x, 0.98, 0); mk(G.sleeve, shirt, p); mk(G.hand, skin, p); torso.add(p); return p; };
-    const armN = arm(-0.64), armP = arm(0.64);
+    const g = new T.Group();
     const tagC = cnv(256, 72), tagT = texOf(tagC);
     const tag = new T.Sprite(new T.SpriteMaterial({ map: tagT, transparent: true, depthWrite: false }));
     tag.position.y = 3.55; tag.scale.set(2.7, 0.76, 1); g.add(tag);
-    const shadow = new T.Mesh(G.shadow, M.shadow);
+    const shadow = new T.Mesh(shadowG, M.shadow);
     scene.add(g, shadow);
-    return { g, legN, legP, armN, armP, torso, head, shirt, scarf, tag, tagC, tagT, shadow, hairB, hairG, skirt, name: '', bub: null, bubUntil: 0 };
+    const a = { g, tag, tagC, tagT, shadow, rig: null, key: '', name: '', bub: null, bubUntil: 0, src: {} };
+    setRig(a, KIT.resolve({}));
+    return a;
   }
+  function setRig(a, look) {
+    if (a.rig && a.key === look.key) return;
+    if (a.rig) a.g.remove(a.rig.root);
+    const R = KIT.build(T, look, avMat);
+    a.rig = R; a.key = look.key;
+    Object.assign(a, { legN: R.legN, legP: R.legP, armN: R.armN, armP: R.armP, torso: R.torso, head: R.head, skirt: R.skirt });
+    a.g.add(R.root);
+    if (SH) for (const m of R.meshes) { m.castShadow = true; m.receiveShadow = true; }
+    a.tag.position.y = R.top + 0.45;
+    if (a.bub) a.bub.position.y = R.top + 0.85;
+  }
+  /* o: { lk, av, shirt, scarf } from the town: the saved look, or the old character in the colours of their house */
   function lookAv(a, o) {
-    if (o.shirt) a.shirt.color.set(o.shirt);
-    if (o.scarf) a.scarf.color.set(o.scarf);
-    if ('av' in o) { const girl = o.av === 'girl'; a.hairG.visible = a.skirt.visible = girl; a.hairB.visible = !girl; }
+    if (!o || !('lk' in o || 'av' in o || o.shirt || o.scarf)) return;
+    for (const k of ['lk', 'av', 'shirt', 'scarf']) if (k in o) a.src[k] = o[k];
+    setRig(a, KIT.resolve(a.src));
   }
   function tagAv(a, name) {
     if (name === a.name) return;
@@ -521,7 +487,7 @@ function create(root, hooks) {
     if (!a.bub) {
       a.bubC = cnv(512, 256); a.bubT = texOf(a.bubC);
       a.bub = new T.Sprite(new T.SpriteMaterial({ map: a.bubT, transparent: true, depthWrite: false }));
-      a.bub.center.set(0.5, 0); a.bub.position.y = 3.95; a.bub.scale.set(5, 2.5, 1); a.g.add(a.bub);
+      a.bub.center.set(0.5, 0); a.bub.position.y = a.rig ? a.rig.top + 0.85 : 3.95; a.bub.scale.set(5, 2.5, 1); a.g.add(a.bub);
     }
     const g = a.bubC.getContext('2d'), MAXW = 430, LH = 42;
     g.clearRect(0, 0, 512, 256); g.font = `700 34px ${FB}`;
@@ -693,78 +659,26 @@ function create(root, hooks) {
      Their paths follow the clock, so everyone sees them in the same places at the same time. ---------- */
   const flyers = [];
   {
-    const skyMat = new T.MeshLambertMaterial({ vertexColors: true });
-    const C = (geo, col) => [geo, col];
-    const rot = (g, rx, ry, rz) => { if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return g; };
-    const cone = (r, h, x, y, z, rx = 0) => rot(new T.ConeGeometry(r, h, 8), rx, 0, 0).translate(x, y, z);
-    const mesh = (parts, parent) => { const m = new T.Mesh(mergeCol(parts), skyMat); parent.add(m); return m; };
+    const fmat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04, side: T.DoubleSide });
     const fly = (g, o) => { g.rotation.order = 'YXZ'; scene.add(g); flyers.push({ g, roll: 0, ...o }); };
-    { /* the unicorn */
-      const g = new T.Group(), W = '#fbf6ff', PINK = '#ff8fd0', LIL = '#b58cff', SKYB = '#7fd6ff';
-      mesh([
-        C(bx(1.3, 1.2, 2.6), W),
-        C(rot(bx(0.75, 1.5, 0.8), -0.55, 0, 0).translate(0, 0.95, 1.3), W),
-        C(bx(0.78, 0.78, 1.15, 0, 1.75, 1.95), W), C(bx(0.62, 0.56, 0.45, 0, 1.6, 2.6), '#ffe1ee'),
-        C(bx(0.1, 0.16, 0.1, -0.4, 1.88, 2.1), '#2a1b3d'), C(bx(0.1, 0.16, 0.1, 0.4, 1.88, 2.1), '#2a1b3d'),
-        C(cone(0.16, 1.1, 0, 2.55, 2.25, 0.45), '#ffd34d'),
-        C(bx(0.14, 0.3, 0.12, -0.26, 2.25, 1.7), W), C(bx(0.14, 0.3, 0.12, 0.26, 2.25, 1.7), W),
-        C(bx(0.32, 0.45, 0.5, 0, 2.15, 1.45), PINK), C(bx(0.32, 0.45, 0.5, 0, 1.75, 1.1), LIL), C(bx(0.32, 0.45, 0.5, 0, 1.3, 0.8), SKYB),
-        C(rot(bx(0.36, 0.36, 0.7), 0.35, 0, 0).translate(0, 0.35, -1.6), PINK), C(rot(bx(0.34, 0.34, 0.65), 0.6, 0, 0).translate(0, 0, -2.1), LIL), C(rot(bx(0.3, 0.3, 0.6), 0.85, 0, 0).translate(0, -0.4, -2.45), SKYB)
-      ], g);
-      const legs = [[-0.42, 0.95], [0.42, 0.95], [-0.42, -0.95], [0.42, -0.95]].map(([x, z]) => { const p = new T.Group(); p.position.set(x, -0.45, z); mesh([C(bx(0.32, 1.2, 0.32, 0, -0.6, 0), W), C(bx(0.36, 0.24, 0.36, 0, -1.26, 0), '#ffcf5a')], p); g.add(p); return p; });
-      const wing = s => { const p = new T.Group(); p.position.set(s * 0.62, 0.45, 0.5); mesh([C(bx(1.7, 0.12, 1.0, s * 0.85, 0, 0), '#ffffff'), C(bx(1.3, 0.1, 0.7, s * 1.9, 0, -0.18), '#f2e8ff'), C(bx(0.8, 0.08, 0.45, s * 2.7, 0, -0.3), '#e6d6ff')], p); g.add(p); return p; };
-      g.scale.setScalar(1.8);
-      fly(g, { kind: 'unicorn', legs, wl: wing(-1), wr: wing(1), hue: 0, emit: 0 });
-    }
-    const SKIN = '#f0c08a';
-    const wizard = (robe, hair, extra) => {
-      const g = new T.Group(), parts = [
-        C(bx(0.13, 0.13, 3.3, 0, 0, 0.2), '#8a5a2b'), C(bx(0.26, 0.26, 0.2, 0, 0, -1.4), '#5a3a1a'), C(bx(0.62, 0.55, 1.0, 0, 0, -1.95), '#e2bd62'),
-        C(bx(0.82, 1.0, 0.6, 0, 0.78, -0.25), robe), C(bx(0.86, 0.55, 0.9, 0, 0.12, -0.15), robe),
-        C(bx(0.22, 0.2, 0.75, -0.42, 0.62, 0.15), robe), C(bx(0.22, 0.2, 0.75, 0.42, 0.62, 0.15), robe),
-        C(bx(0.2, 0.2, 0.2, -0.2, 0.22, 0.62), SKIN), C(bx(0.2, 0.2, 0.2, 0.2, 0.22, 0.62), SKIN),
-        C(bx(0.64, 0.62, 0.6, 0, 1.6, -0.2), SKIN),
-        C(bx(0.09, 0.12, 0.05, -0.15, 1.65, 0.11), '#1a1410'), C(bx(0.09, 0.12, 0.05, 0.15, 1.65, 0.11), '#1a1410')
-      ];
-      if (hair) parts.push(C(bx(0.68, 0.24, 0.66, 0, 1.94, -0.22), hair), C(bx(0.68, 0.4, 0.2, 0, 1.72, -0.5), hair));
-      mesh(parts.concat(extra), g);
-      g.scale.setScalar(1.4);
+    { const u = SCN.unicorn(T, fmat); fly(u.g, { kind: 'unicorn', legs: u.legs, wl: u.wl, wr: u.wr, hue: 0, emit: 0 }); }
+    /* three wizards on broomsticks, dressed in the same studio as everyone in town */
+    const wizard = ix => {
+      const g = new T.Group(), R = KIT.build(T, KIT.resolve({ lk: KIT.encode(ix) }), fmat);
+      g.add(SCN.broom(T, fmat));
+      R.root.position.set(0, -0.9, -0.35);
+      R.legN.rotation.set(-1.3, 0, -0.16); R.legP.rotation.set(-1.3, 0, 0.16);
+      R.armN.rotation.set(-0.95, 0, -0.05); R.armP.rotation.set(-0.95, 0, 0.05);
+      R.torso.rotation.x = 0.32; R.head.rotation.x = -0.25;
+      g.add(R.root);
       return g;
     };
-    /* a young wizard with round glasses and a striped scarf */
-    fly(wizard('#1c1c2a', '#17110c', [
-      C(bx(0.2, 0.18, 0.04, -0.15, 1.65, 0.12), '#2b2b2b'), C(bx(0.2, 0.18, 0.04, 0.15, 1.65, 0.12), '#2b2b2b'),
-      C(bx(0.12, 0.1, 0.05, -0.15, 1.65, 0.135), '#cfe7ff'), C(bx(0.12, 0.1, 0.05, 0.15, 1.65, 0.135), '#cfe7ff'),
-      C(bx(0.72, 0.2, 0.68, 0, 1.25, -0.22), '#8c1d2c'), C(bx(0.74, 0.07, 0.7, 0, 1.25, -0.22), '#e4b23d'),
-      C(bx(0.18, 0.62, 0.12, 0.22, 1.0, -0.6), '#8c1d2c'), C(bx(0.19, 0.07, 0.13, 0.22, 0.9, -0.6), '#e4b23d')
-    ]), { kind: 'wiz', i: 0 });
-    /* a witch with long wavy hair, a pointy hat and a wand */
-    fly(wizard('#3b2257', null, [
-      C(bx(0.9, 0.32, 0.8, 0, 1.92, -0.25), '#6b3f1f'), C(bx(0.95, 1.0, 0.3, 0, 1.5, -0.6), '#6b3f1f'),
-      C(bx(0.2, 0.9, 0.62, -0.42, 1.48, -0.25), '#6b3f1f'), C(bx(0.2, 0.9, 0.62, 0.42, 1.48, -0.25), '#6b3f1f'),
-      C(bx(1.2, 0.08, 1.2, 0, 2.08, -0.22), '#22172e'), C(cone(0.42, 1.2, 0, 2.7, -0.3, -0.25), '#22172e'),
-      C(bx(0.06, 0.06, 0.75, 0.24, 0.5, 0.75), '#d9b98a')
-    ]), { kind: 'wiz', i: 1 });
-    /* an old wizard with a tall starry hat and a long white beard */
-    fly(wizard('#4c2f9a', null, [
-      C(bx(0.6, 0.9, 0.18, 0, 1.12, 0.12), '#f4f4f4'), C(bx(0.62, 0.18, 0.2, 0, 1.45, 0.12), '#f4f4f4'),
-      C(bx(1.2, 0.08, 1.2, 0, 1.95, -0.2), '#3a2480'), C(cone(0.44, 1.7, 0, 2.8, -0.25, -0.2), '#3a2480'),
-      C(bx(0.14, 0.14, 0.06, 0.18, 2.5, 0), '#ffd34d'), C(bx(0.12, 0.12, 0.06, -0.14, 2.95, -0.1), '#ffd34d'), C(bx(0.1, 0.1, 0.06, 0.06, 3.3, -0.2), '#ffd34d')
-    ]), { kind: 'wiz', i: 2 });
-    { /* the snowy owl with a letter */
-      const g = new T.Group();
-      mesh([
-        C(bx(0.8, 0.95, 0.75), '#f7f7f2'), C(bx(0.78, 0.6, 0.7, 0, 0.72, 0.05), '#fbfbf7'),
-        C(bx(0.2, 0.2, 0.06, -0.18, 0.78, 0.41), '#ffcc33'), C(bx(0.2, 0.2, 0.06, 0.18, 0.78, 0.41), '#ffcc33'),
-        C(bx(0.09, 0.09, 0.07, -0.18, 0.78, 0.43), '#1b1b1b'), C(bx(0.09, 0.09, 0.07, 0.18, 0.78, 0.43), '#1b1b1b'),
-        C(bx(0.12, 0.14, 0.14, 0, 0.6, 0.45), '#e0a030'),
-        C(bx(0.12, 0.1, 0.12, -0.2, 0.15, 0.36), '#5a5a5a'), C(bx(0.12, 0.1, 0.12, 0.2, -0.15, 0.36), '#5a5a5a'),
-        C(bx(0.7, 0.06, 0.5, 0, -0.62, 0.15), '#fff3d6'), C(bx(0.14, 0.08, 0.14, 0, -0.58, 0.2), '#c0392b')
-      ], g);
-      const wing = s => { const p = new T.Group(); p.position.set(s * 0.38, 0.25, 0); mesh([C(bx(1.1, 0.08, 0.6, s * 0.55, 0, 0), '#f1f1ea'), C(bx(0.5, 0.07, 0.4, s * 1.25, 0, -0.08), '#e4e4dc')], p); g.add(p); return p; };
-      g.scale.setScalar(1.6);
-      fly(g, { kind: 'owl', wl: wing(-1), wr: wing(1) });
-    }
+    const W = (o) => ({ body: 1, skin: 2, hair: 0, hairC: 0, top: 7, topC: 1, bot: 0, botC: 2, shoes: 1, specs: 0, gog: 0, beard: 0, hat: 0, acc: 2, ex: 0, ...o });
+    /* a young wizard with round glasses and a scarf, a witch with a pointy hat, an old wizard with a long white beard */
+    fly(wizard(W({ hair: 9, specs: 1, ex: 8 })), { kind: 'wiz', i: 0 });
+    fly(wizard(W({ body: 0, skin: 1, hair: 3, hairC: 3, topC: 13, bot: 4, shoes: 6, hat: 8, acc: 10, ex: 16 })), { kind: 'wiz', i: 1 });
+    fly(wizard(W({ hair: 3, hairC: 6, topC: 3, shoes: 5, beard: 4, hat: 8, acc: 7 })), { kind: 'wiz', i: 2 });
+    { const w = SCN.owl(T, fmat); fly(w.g, { kind: 'owl', wl: w.wl, wr: w.wr }); }
     { /* the golden winged ball */
       const g = new T.Group();
       g.add(new T.Mesh(new T.SphereGeometry(0.32, 14, 10), new T.MeshLambertMaterial({ color: '#ffcf3a', emissive: '#7a5200' })));
@@ -1018,8 +932,9 @@ function create(root, hooks) {
     V.x = damp(V.x, tvx, onGround ? 14 : 4, dt); V.z = damp(V.z, tvz, onGround ? 14 : 4, dt);
     if (jumpReq && onGround) { vy = 11.5; onGround = false; }
     jumpReq = false;
+    const fl = propFx ? propFx.floorAt(P.x, P.z) : 0;
     vy -= 30 * dt; P.y += vy * dt;
-    if (P.y <= 0) { P.y = 0; vy = 0; onGround = true; }
+    if (P.y <= fl || (onGround && vy <= 0 && P.y - fl < 0.3)) { P.y = fl; vy = 0; onGround = true; } else onGround = false;
     P.x += V.x * dt; P.z += V.z * dt;
     collide();
     const sp = Math.hypot(V.x, V.z);
@@ -1152,7 +1067,8 @@ function create(root, hooks) {
     wvw = damp(wvw, waveT > 0 ? 1 : 0, waveT > 0 ? 12 : 8, dt);
     if (wvw > 0.002) F = waveOver(F, wvw, t, WV); else wvw = 0;
     pose(av, F, P.x, P.y, P.z, heading + spinA);
-    av.g.visible = av.shadow.visible = playing;
+    av.rig.tick(t);
+    av.g.visible = playing; av.shadow.visible = playing && !SH;
   }
 
   /* ---------- everyone else walking the town ----------
@@ -1187,20 +1103,21 @@ function create(root, hooks) {
   }
   function dropOther(o) {
     scene.remove(o.a.g, o.a.shadow);
-    o.a.tag.material.dispose(); o.a.tagT.dispose(); o.a.shirt.dispose(); o.a.scarf.dispose();
+    o.a.tag.material.dispose(); o.a.tagT.dispose();
     if (o.a.bub) { o.a.bub.material.dispose(); o.a.bubT.dispose(); }
     others.delete(o.id);
   }
   function stepOthers(dt, t, now) {
     for (const o of others.values()) {
       const a = o.a, live = now - o.heard < STALE;
-      if (a.g.visible !== live) a.g.visible = a.shadow.visible = live;
+      if (a.g.visible !== live) a.g.visible = live;
+      a.shadow.visible = live && !SH;
       if (!live) continue;
       const px = o.x, pz = o.z;
       o.x = damp(o.x, o.tx, 9, dt); o.z = damp(o.z, o.tz, 9, dt); o.y = damp(o.y, o.ty, 16, dt);
       o.h += wrapA(o.th - o.h) * (1 - Math.exp(-10 * dt));
       o.sp = damp(o.sp, dt > 0 ? Math.min(20, Math.hypot(o.x - px, o.z - pz) / dt) : 0, 8, dt);
-      const ground = o.ty < 0.05 && o.y < 0.3;
+      const fl = propFx ? propFx.floorAt(o.x, o.z) : 0, ground = o.ty < fl + 0.05 && o.y < fl + 0.3;
       if (ground) o.ph += dt * o.sp * 1.45;
       walkPose(o.WK, o.sp, ground, o.ph, dt, t + o.seed);
       o.dw = damp(o.dw, o.m ? 1 : 0, o.m ? 8 : 12, dt);
@@ -1216,6 +1133,7 @@ function create(root, hooks) {
       o.wvw = damp(o.wvw, o.wv ? 1 : 0, o.wv ? 12 : 8, dt);
       if (o.wvw > 0.002) F = waveOver(F, o.wvw, t + o.seed, o.WV); else o.wvw = 0;
       pose(a, F, o.x, o.y, o.z, o.h + o.spin);
+      a.rig.tick(t + o.seed);
       bubbleTick(a, now);
     }
   }
@@ -1286,6 +1204,10 @@ function create(root, hooks) {
       if (rec.ring) { const s = 1 + Math.sin(t * 3) * 0.08; rec.ring.scale.set(s, 1, s); }
     }
     stepFW(dt);
+    LT.follow(lookCur.x, lookCur.z);
+    SKY.update(dt);
+    if (propFx) propFx.update(dt, t);
+    if (treeFx) treeFx.update(t);
     if (!RM) {
       twT += dt;
       if (twT > 0.12 && bulbGeo) {
@@ -1325,7 +1247,8 @@ function create(root, hooks) {
     update(dt, now / 1000);
     renderer.render(scene, camera);
     if (dt > 1 / 26) slowT += dt; else slowT = Math.max(0, slowT - dt * 0.5);
-    if (slowT > 3 && dpr > 1) { dpr = Math.max(1, dpr - 0.35); renderer.setPixelRatio(dpr); resize(); slowT = 0; }
+    if (slowT > 3 && SH) { SH = false; LT.off(); slowT = 0; }
+    else if (slowT > 3 && dpr > 1) { dpr = Math.max(1, dpr - 0.35); renderer.setPixelRatio(dpr); resize(); slowT = 0; }
   }
   function active(on) {
     on = !!on;

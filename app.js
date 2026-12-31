@@ -141,6 +141,8 @@ function cleanLook(l) {
   return { wall: pick(l.wall, keys(WALLS), WALLS[0][0]), roof: pick(l.roof, keys(ROOFS), ROOFS[0][0]), door: pick(l.door, keys(DOORS), DOORS[0][0]), rs: pick(l.rs, keys(RS), 'gable') };
 }
 function cleanFavs(f) { const o = {}; for (const [k] of FAVS) o[k] = clip(f && f[k], 60); return o; }
+/* a character's look, saved as one short code (avatar.js decodes it) */
+const AKV = v => (typeof v === 'string' && /^a[0-9a-z]{15}$/.test(v) ? v : '');
 function cleanHome(d) {
   d = d && typeof d === 'object' ? d : {};
   const pins = {}, cheers = {};
@@ -149,7 +151,7 @@ function cleanHome(d) {
   return {
     name: clip(d.name, 30) || 'Neighbour', word: clip(d.word, 18),
     wall: pick(d.wall, keys(WALLS), WALLS[0][0]), roof: pick(d.roof, keys(ROOFS), ROOFS[0][0]), door: pick(d.door, keys(DOORS), DOORS[0][0]), rs: pick(d.rs, keys(RS), 'gable'),
-    av: pick(d.av, AVK, ''), pk: cleanPk(d.pk),
+    av: pick(d.av, AVK, ''), lk: AKV(d.lk), pk: cleanPk(d.pk),
     favs: cleanFavs(d.favs), invite: typeof d.invite === 'string' ? d.invite : null,
     pins, cheers, at: +d.at || 0, opened: +d.opened || 0
   };
@@ -528,7 +530,7 @@ function joinRoom() {
 const CROWD = { peers: {}, on: false, self: /[?&]mpself\b/.test(location.search) };
 function mpLook(uid) {
   const h = S.homes[uid], p = S.peers.find(x => x.by === uid);
-  return { name: h?.name || clip(p?.presence?.n, 24) || 'Friend', shirt: h?.wall || '#8fc3ff', scarf: h?.roof || '#ff5f8f', av: h?.av || '' };
+  return { name: h?.name || clip(p?.presence?.n, 24) || 'Friend', shirt: h?.wall || '#8fc3ff', scarf: h?.roof || '#ff5f8f', av: h?.av || '', lk: h?.lk || '' };
 }
 function mpApply(uid) {
   if (!w3()) return;
@@ -822,12 +824,18 @@ const w3 = () => mode3d() && !!W.api;
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.async = false; s.onload = res; s.onerror = () => rej(new Error('could not load ' + src)); document.head.append(s); });
 }
+const LOADS = {}, THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js', KV = '?v=27';
+function loadOnce(src) { return LOADS[src] || (LOADS[src] = loadScript(src).catch(e => { delete LOADS[src]; throw e; })); }
+/* the character kit (avatar.js) for the studio, with three.js for its turntable when this screen draws 3D */
+function ensureKit() {
+  return (window.THREE || !GL ? Promise.resolve() : loadOnce(THREE_URL).catch(() => {})).then(() => window.AvatarKit || loadOnce(new URL('avatar.js' + KV, BASE).href));
+}
 function startWorld() {
   if (W.api || W.state === 'loading') return;
   W.state = 'loading';
   $('#lane').classList.add('w3d', 'loading');
-  (window.THREE ? Promise.resolve() : loadScript('https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js'))
-    .then(() => (window.YuviWorld ? null : loadScript(new URL('world.js', BASE).href)))
+  (window.THREE ? Promise.resolve() : loadOnce(THREE_URL))
+    .then(() => Promise.all([window.AvatarKit || loadOnce(new URL('avatar.js' + KV, BASE).href), window.TownScenery || loadOnce(new URL('scenery.js' + KV, BASE).href), window.YuviWorld || loadOnce(new URL('world.js' + KV, BASE).href)]))
     .then(() => {
       if (!window.YuviWorld || !YuviWorld.supported()) throw new Error('no 3D here');
       W.api = YuviWorld.create($('#world'), worldHooks());
@@ -838,7 +846,8 @@ function startWorld() {
       setMode(W.want);
       if (W.api.isPlaying()) onPlaying();
     })
-    .catch(() => {
+    .catch(e => {
+      console.warn('3D town:', e);
       W.state = 'failed';
       $('#lane').classList.remove('w3d', 'loading', 'playing');
       toast('The 3D town couldn’t load here, so this is the simple view.');
@@ -934,7 +943,7 @@ function syncWorld() {
     const inv = S.invites[it.slug], lk = inv.look || { wall: '#2b4a53', roof: '#1b3138', door: '#22363c', rs: keys(RS)[hash(it.slug) % 3] };
     return { key: 'r:' + it.slug, spot: it.spot, home: null, slug: it.slug, name: inv.name, sub: 'Still wrapped', dot: false, ...lk, wrapped: true, mine: false, open: false };
   }));
-  W.api.setMe({ name: myName() || 'You', shirt: mh?.wall || '#8fc3ff', scarf: mh?.roof || '#ff5f8f', av: mh?.av || '', spot: me ? spotOf(me) ?? null : null });
+  W.api.setMe({ name: myName() || 'You', shirt: mh?.wall || '#8fc3ff', scarf: mh?.roof || '#ff5f8f', av: mh?.av || '', lk: mh?.lk || '', spot: me ? spotOf(me) ?? null : null });
   for (const uid of Object.keys(CROWD.peers)) mpApply(uid);
 }
 function openFriends() {
@@ -1255,7 +1264,7 @@ function openCheckin(edit, presetName, presetInv) {
   if (!edit && h) { goHome(S.me.id); return; }
   if (!S.ci || S.ci.edit !== !!edit) {
     S.ci = {
-      step: 0, edit: !!edit, name: h?.name || presetName || S.me.name.split(' ')[0] || '', inv: h?.invite || null, av: h?.av || '',
+      step: 0, edit: !!edit, name: h?.name || presetName || S.me.name.split(' ')[0] || '', inv: h?.invite || null, av: h?.av || '', lk: h?.lk || '',
       wall: h?.wall || WALLS[Math.floor(Math.random() * WALLS.length)][0], roof: h?.roof || ROOFS[Math.floor(Math.random() * ROOFS.length)][0],
       door: h?.door || DOORS[0][0], rs: h?.rs || 'gable', word: h?.word || '', favs: { ...(h?.favs || {}) }, dream: '', dc: 'travel'
     };
@@ -1282,18 +1291,45 @@ function avPicker(sel, shirt, scarf, k = 'av') {
   return `<div class="avs" role="group" aria-label="Character">${AVS.map(([v, n]) => `<button type="button" class="avc${sel === v ? ' on' : ''}" data-k="${k}" data-v="${v}" aria-pressed="${sel === v}">${avSVG(v, shirt, scarf)}<span>${n}</span></button>`).join('')}</div>`;
 }
 function chips(k, sel, list) { return `<div class="seg">${list.map(([v, n, c]) => `<button type="button" class="chip${sel === v ? ' on' : ''}"${c ? ` style="--cc:${c}"` : ''} data-k="${k}" data-v="${v}" aria-pressed="${sel === v}">${esc(n)}</button>`).join('')}</div>`; }
+/* the character studio (avatar.js): body, skin, hair, outfit, glasses, goggles, hats and extras, saved as one short code */
+function mountStudio(el, st) {
+  if (!el) return;
+  ensureKit().then(() => {
+    if (!el.isConnected || !window.AvatarKit) return;
+    AvatarKit.studio(el, { code: st.lk, av: st.av, shirt: st.wall, scarf: st.roof, fresh: !st.lk && !st.av, onChange: (code, av) => { st.lk = code; st.av = av; } });
+  }).catch(() => { if (el.isConnected) el.innerHTML = '<p class="note">The wardrobe couldn’t open here. You get a starter look for now; change it later with the Look button.</p>'; });
+}
+/* the Look button: dress up your character any time, and everyone in town sees the change */
+function openLook() {
+  const h = myHome();
+  if (!h) { openCheckin(false); return; }
+  const st = { lk: h.lk, av: h.av, wall: h.wall, roof: h.roof };
+  panel(`<h2>Your look</h2><p>Dress up your character: hair, outfit, glasses, goggles and more. Everyone in town sees the change.</p><div id="lkStudio"><p class="note">Opening the wardrobe…</p></div><p class="msg" id="lkMsg" role="status"></p><div class="pf"><button class="b ghost" type="button" data-x>Cancel</button><button class="b" type="button" id="lkSave">Save my look</button></div>`, 'ci');
+  mountStudio($('#lkStudio'), st);
+  $('#lkSave').onclick = async () => {
+    const btn = $('#lkSave'), id = S.me.id;
+    if (!AKV(st.lk)) { $('#lkMsg').textContent = 'The wardrobe is still opening. Give it a second.'; return; }
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try { await save(() => db.doc('homes/' + id).update({ lk: st.lk, av: st.av, upd: Date.now() }), true); }
+    catch { if (btn.isConnected) { btn.disabled = false; btn.textContent = 'Try again'; $('#lkMsg').textContent = 'Couldn’t reach Yuvi Land. Try again.'; } return; }
+    if (!btn.isConnected) return;
+    closePanel(); toast('Looking good! Everyone in town sees your new look.');
+  };
+}
 function renderCI() {
-  const ci = S.ci, last = ci.edit ? 2 : 3;
+  const ci = S.ci, last = ci.edit ? 3 : 4;
   ci.step = Math.max(0, Math.min(last, ci.step | 0));
   const dots = `<div class="dots" role="img" aria-label="Step ${ci.step + 1} of ${last + 1}">${Array.from({ length: last + 1 }, (_, i) => `<i class="${i <= ci.step ? 'on' : ''}"></i>`).join('')}</div>`;
   let body;
   if (ci.step === 0) {
     const known = WEB && !ci.edit && S.mySlug && ci.inv === S.mySlug;
-    body = `<h2>${ci.edit ? 'Your name and character' : known ? `Welcome, ${esc(clip(ci.name, 30).split(' ')[0] || 'friend')}!` : 'Who’s at the door?'}</h2><p>${ci.edit ? 'Change how you show up in Yuvi Land.' : known ? 'Your home is waiting. Check your name and pick your character.' : 'Check in with the name your friends call you. If a home is waiting for you, it will show up here.'}</p><label for="ciName">Your name</label><input id="ciName" type="text" maxlength="30" autocomplete="nickname" value="${esc(ci.name)}"><div id="ciMatch"></div>${ci.edit ? '' : `<div id="ciKeyF" hidden><label for="ciKey">Door key</label><input id="ciKey" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(ci.key || '')}"><p class="note" id="ciKeyN"></p><button type="button" class="linkb" id="ciNoKey">No key with you? Move in next door for now</button></div>`}<p class="lbl">Your character</p><div id="ciAv">${avPicker(ci.av, ci.wall, ci.roof)}</div><p class="note">This is who walks around the 3D town as you.</p>`;
+    body = `<h2>${ci.edit ? 'Your name' : known ? `Welcome, ${esc(clip(ci.name, 30).split(' ')[0] || 'friend')}!` : 'Who’s at the door?'}</h2><p>${ci.edit ? 'Change how you show up in Yuvi Land.' : known ? 'Your home is waiting. Check your name, then dress up your character.' : 'Check in with the name your friends call you. If a home is waiting for you, it will show up here.'}</p><label for="ciName">Your name</label><input id="ciName" type="text" maxlength="30" autocomplete="nickname" value="${esc(ci.name)}"><div id="ciMatch"></div>${ci.edit ? '' : `<div id="ciKeyF" hidden><label for="ciKey">Door key</label><input id="ciKey" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(ci.key || '')}"><p class="note" id="ciKeyN"></p><button type="button" class="linkb" id="ciNoKey">No key with you? Move in next door for now</button></div>`}`;
   } else if (ci.step === 1) {
+    body = `<h2>${ci.edit ? 'Your character' : 'Make your character'}</h2><p>Pick your hair, outfit, glasses, goggles and more. This is who walks around the town as you, and you can change it any time with the Look button.</p><div id="ciStudio"><p class="note">Opening the wardrobe…</p></div>`;
+  } else if (ci.step === 2) {
     const inv = !ci.edit && ci.inv && S.invites[ci.inv];
     body = `<h2>Pick your house</h2>${inv?.look ? `<p>${esc(inv.from || host())} got this one ready for you. Keep it, or make it yours.</p>` : ''}<div class="ciGrid"><div class="prev" id="ciPrev">${houseSVG({ ...ci, lit: true })}</div><div>${swatches('wall', 'Walls', WALLS)}<p class="lbl">Roof shape</p>${chips('rs', ci.rs, RS)}${swatches('roof', 'Roof', ROOFS)}${swatches('door', 'Door', DOORS)}</div></div><label for="ciWord">Your word for 2027</label><input id="ciWord" type="text" maxlength="18" placeholder="Bloom" value="${esc(ci.word)}"><p class="note">One word you want the year to feel like. It glows on your wall.</p>`;
-  } else if (ci.step === 2) {
+  } else if (ci.step === 3) {
     const inv = ci.inv && S.invites[ci.inv];
     body = `<h2>Fill your shelves</h2><p>${inv && FAVS.some(([k]) => inv.favs[k]) ? `${esc(inv.from || host())} guessed a few of these. Keep them or fix them.` : 'Each answer becomes a little thing on your shelf. Skip any you like.'}</p>${FAVS.map(([k, label, ph]) => `<label for="ci_${k}">${esc(label)}</label><input id="ci_${k}" type="text" maxlength="60" placeholder="${esc(ph)}" value="${esc(ci.favs[k] || '')}">`).join('')}`;
   } else {
@@ -1305,6 +1341,7 @@ function renderCI() {
   wireCI();
 }
 function wireCI() {
+  mountStudio($('#ciStudio'), S.ci);
   const ci = S.ci, P = $('#panel'), nm = $('#ciName');
   if (nm) { nm.oninput = () => { ci.name = nm.value; showMatches(); }; nm.onkeydown = e => { if (e.key === 'Enter') nextCI(); }; showMatches(); }
   const ky = $('#ciKey');
@@ -1389,13 +1426,12 @@ function pickInvite(slug) {
   showMatches();
 }
 async function nextCI() {
-  const ci = S.ci, last = ci.edit ? 2 : 3, msg = $('#ciMsg'), btn = $('#ciNext');
+  const ci = S.ci, last = ci.edit ? 3 : 4, msg = $('#ciMsg'), btn = $('#ciNext');
   if (btn.disabled) return;
   if (ci.step === 0) {
     ci.name = clip(ci.name, 30);
     if (!ci.name) { msg.textContent = 'Your name goes on the door. Add it to continue.'; shake($('#ciName')); return; }
     autoPick();
-    if (!AVK.includes(ci.av)) { msg.textContent = 'Pick your character to continue.'; shake($('#ciAv')); return; }
     const inv = !ci.edit && ci.inv && S.invites[ci.inv];
     if (inv && inv.door) {
       if (!norm(ci.key)) { msg.textContent = `Type the door key from ${inv.from || host()}’s message to unwrap this home.`; shake($('#ciKey')); $('#ciKey').focus(); return; }
@@ -1429,7 +1465,7 @@ async function finishCI() {
   const base = {
     name: clip(ci.name, 30) || 'Neighbour', word: clip(ci.word, 18),
     wall: pick(ci.wall, keys(WALLS), WALLS[0][0]), roof: pick(ci.roof, keys(ROOFS), ROOFS[0][0]), door: pick(ci.door, keys(DOORS), DOORS[0][0]), rs: pick(ci.rs, keys(RS), 'gable'),
-    av: pick(ci.av, AVK, ''), favs: cleanFavs(ci.favs), invite: ci.inv && S.invites[ci.inv] ? ci.inv : cur?.invite || null, upd: Date.now()
+    av: pick(ci.av, AVK, ''), ...(AKV(ci.lk) ? { lk: ci.lk } : {}), favs: cleanFavs(ci.favs), invite: ci.inv && S.invites[ci.inv] ? ci.inv : cur?.invite || null, upd: Date.now()
   };
   try {
     const ref = db.doc('homes/' + id);
@@ -1998,6 +2034,7 @@ function bindUI() {
   $('#cta2').onclick = cta2Click;
   $('#hFriends').onclick = openFriends;
   $('#hHome').onclick = hudHome;
+  const hl = $('#hLook'); if (hl) hl.onclick = openLook;
   $('#hFire').onclick = () => { if (w3()) W.api.fireFront(); };
   $('#h2d').onclick = () => setMode(false);
   $('#hJump').onclick = () => { if (w3()) W.api.jump(); };

@@ -376,3 +376,20 @@ body.music .toasts{bottom:calc(290px + env(safe-area-inset-bottom,0px))}
 .sgp.off{background:rgba(255,255,255,.08);color:var(--mute);box-shadow:none;cursor:default}
 .songs li.on{background:rgba(126,226,160,.12)}
 .doorCard .msg{color:#ff9fb8;text-align:center}
+/* the character studio: a turntable and tabs of choices (avatar.js) */
+.avst{display:flex;flex-direction:column;gap:10px}
+.avpv{position:relative;height:300px;border-radius:18px;overflow:hidden;background:radial-gradient(120% 90% at 50% 100%,#ff9a76 0%,#c46a9e 38%,#4a3a7a 70%,#1c2246 100%);touch-action:pan-y}
+.avpv .avcv,.avpv svg{display:block;width:100%;height:100%}
+.avpv .avcv{cursor:grab}
+.avpv .avcv:active{cursor:grabbing}
+.avtools{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.avtools .note{margin:0}
+.avtabs{display:flex;gap:6px;overflow-x:auto;padding:4px 2px;scrollbar-width:none;position:sticky;top:-28px;z-index:1;background:var(--panel)}
+.avtabs::-webkit-scrollbar{display:none}
+.avtabs button{flex:1 0 auto;min-height:44px;padding:0 14px;border-radius:999px;border:0;background:rgba(255,255,255,.07);color:var(--ink);font:800 14px/1 Nunito,sans-serif;cursor:pointer}
+.avtabs button.on{background:var(--gold);color:#22150a}
+.avopts .lbl{margin-top:14px}
+.chip .dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--c);margin-right:7px;vertical-align:-1px;box-shadow:0 0 0 1.5px rgba(255,255,255,.55)}
+.chip.on .dot{box-shadow:0 0 0 1.5px rgba(34,21,10,.5)}
+.avmini{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.05);margin-top:10px}
+.avmini svg{width:56px;height:80px;flex:none}

@@ -8,6 +8,8 @@ It is a static site (GitHub Pages) with Firebase for sign-in and live data:
 
 - `index.html`, `style.css`, `app.js`: the town.
 - `world.js`: the walkable 3D town (three.js).
+- `avatar.js`: the characters and the character studio (hair, outfits, glasses, goggles, hats, extras).
+- `scenery.js`: the sunset sky, the light and shadows, trees, and the cosy corners on the lawn.
 - `fire.js`: sign-in with door keys, and the live database, presence and fireworks on Firebase.
 - `fire-config.js`: the Firebase web settings. They are public by design.
 - `database.rules.json`: the access rules, pasted into the Firebase console (Realtime Database, Rules).
