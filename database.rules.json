@@ -1,0 +1,84 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "meta": {
+      "host": {
+        ".read": true,
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
+      }
+    },
+    "members": {
+      ".read": "auth != null && root.child('meta/host').val() === auth.uid",
+      ".write": "auth != null && root.child('meta/host').val() === auth.uid",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+    "invites": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      ".write": "auth != null && root.child('meta/host').val() === auth.uid"
+    },
+    "locks": {
+      ".read": "auth != null && root.child('meta/host').val() === auth.uid",
+      ".write": "auth != null && root.child('meta/host').val() === auth.uid",
+      "$slug": {
+        ".read": "auth != null && root.child('members/' + auth.uid + '/slug').val() === $slug"
+      }
+    },
+    "lane": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      ".write": "auth != null && root.child('meta/host').val() === auth.uid"
+    },
+    "homes": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      "$uid": {
+        ".write": "auth != null && (root.child('meta/host').val() === auth.uid || (auth.uid === $uid && root.child('members/' + auth.uid).exists()))",
+        ".validate": "!newData.child('invite').exists() || newData.child('invite').val() === root.child('members/' + auth.uid + '/slug').val() || root.child('meta/host').val() === auth.uid"
+      }
+    },
+    "chat": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      "$uid": {
+        ".write": "auth != null && (root.child('meta/host').val() === auth.uid || (auth.uid === $uid && root.child('members/' + auth.uid).exists()))",
+        "m": { "$mid": { "t": { ".validate": "newData.isString() && newData.val().length <= 300" } } }
+      }
+    },
+    "songs": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      "$uid": {
+        ".write": "auth != null && (root.child('meta/host').val() === auth.uid || (auth.uid === $uid && root.child('members/' + auth.uid).exists()))",
+        "s": { "$sid": { "u": { ".validate": "newData.isString() && newData.val().length <= 300" } } }
+      }
+    },
+    "cards": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      "$cid": {
+        ".write": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['e', 'salt', 'iv', 'ct']) && newData.child('ct').isString() && newData.child('ct').val().length < 8000"
+      }
+    },
+    "presence": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)"
+      }
+    },
+    "events": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      ".indexOn": ["at"],
+      "$eid": {
+        ".write": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid) && ((newData.exists() && !data.exists() && newData.child('by').val() === auth.uid) || (!newData.exists() && data.child('by').val() === auth.uid))",
+        ".validate": "newData.hasChildren(['t', 'by', 'at']) && newData.child('t').isString() && newData.child('t').val().length < 16"
+      }
+    },
+    "data": {
+      "users": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid"
+        }
+      }
+    }
+  }
+}
