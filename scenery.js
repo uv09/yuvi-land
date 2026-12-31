@@ -556,6 +556,57 @@ function unicorn(three, mat) {
   void hornM;
   return { g, legs, wl, wr };
 }
+/* a beagle: tan and white with a black saddle, long brown ears, white paws and a white-tipped tail */
+function dog(three, mat, o = {}) {
+  T = three;
+  const g = new T.Group(), TAN = '#c98a4b', WH = '#f8f2e8', BK = '#2b2421', EAR = '#8a5228';
+  const body = new T.Group(); body.position.y = 0.58; g.add(body);
+  const bk = kit();
+  bk(new T.CapsuleGeometry(0.3, 0.62, 6, 12), TAN, { rx: PI / 2 });
+  bk(new T.SphereGeometry(0.31, 12, 10), BK, { s: [0.97, 0.55, 1.3], p: [0, 0.13, -0.06] });
+  bk(new T.CapsuleGeometry(0.22, 0.5, 6, 10), WH, { rx: PI / 2, p: [0, -0.1, 0.02] });
+  bk(new T.SphereGeometry(0.25, 12, 10), WH, { s: [1, 1.1, 0.9], p: [0, 0.02, 0.38] });
+  bk(new T.TorusGeometry(0.2, 0.045, 8, 18), o.collar || '#e8384f', { rx: PI / 2 - 0.5, p: [0, 0.2, 0.45] });
+  bk(new T.SphereGeometry(0.06, 8, 6), '#ffd34d', { p: [0, 0.06, 0.6] });
+  body.add(bk.mesh(mat));
+  const head = new T.Group(); head.position.set(0, 0.32, 0.52); body.add(head);
+  const hk = kit();
+  hk(new T.SphereGeometry(0.26, 14, 12), TAN, { s: [1, 0.95, 1.05], p: [0, 0.1, 0.05] });
+  hk(new T.SphereGeometry(0.17, 12, 10), WH, { s: [0.85, 0.7, 1.2], p: [0, -0.02, 0.26] });
+  hk(new T.SphereGeometry(0.065, 8, 6), BK, { p: [0, 0.03, 0.45] });
+  hk(new T.BoxGeometry(0.07, 0.22, 0.05), WH, { rx: -0.4, p: [0, 0.2, 0.27] });
+  for (const k of [-1, 1]) {
+    hk(new T.SphereGeometry(0.045, 8, 6), BK, { p: [k * 0.11, 0.17, 0.25] });
+    hk(new T.SphereGeometry(0.015, 6, 5), '#ffffff', { p: [k * 0.12, 0.19, 0.29] });
+    hk(new T.SphereGeometry(1, 10, 8), EAR, { s: [0.06, 0.24, 0.13], rz: k * 0.18, p: [k * 0.25, -0.02, 0] });
+  }
+  head.add(hk.mesh(mat));
+  const legs = [[-0.15, 0.3], [0.15, 0.3], [-0.15, -0.3], [0.15, -0.3]].map(([x, z]) => {
+    const q = new T.Group(); q.position.set(x, -0.12, z); body.add(q);
+    const lk = kit();
+    lk(new T.CapsuleGeometry(0.075, 0.26, 4, 8), TAN, { p: [0, -0.17, 0] });
+    lk(new T.SphereGeometry(0.09, 8, 6), WH, { s: [1, 0.7, 1.25], p: [0, -0.36, 0.03] });
+    q.add(lk.mesh(mat)); return q;
+  });
+  const tail = new T.Group(); tail.position.set(0, 0.2, -0.42); body.add(tail);
+  const tk = kit();
+  tk(new T.CapsuleGeometry(0.05, 0.3, 4, 8), TAN, { p: [0, 0.18, 0] });
+  tk(new T.SphereGeometry(0.07, 8, 6), WH, { p: [0, 0.38, 0] });
+  tail.add(tk.mesh(mat)); tail.rotation.x = -0.6;
+  return { g, body, head, legs, tail };
+}
+/* o: sit 0..1, ph trot phase, walk 0/1, wag speed, t time, happy while someone pets it */
+function poseDog(d, o) {
+  const s = o.sit, sw = Math.sin(o.ph) * 0.65 * o.walk * (1 - s);
+  d.legs[0].rotation.x = sw + 0.42 * s; d.legs[3].rotation.x = sw - 1.1 * s;
+  d.legs[1].rotation.x = -sw + 0.42 * s; d.legs[2].rotation.x = -sw - 1.1 * s;
+  d.body.rotation.x = -0.42 * s;
+  d.body.position.y = 0.58 - 0.1 * s + Math.abs(Math.sin(o.ph)) * 0.03 * o.walk;
+  d.tail.rotation.z = Math.sin(o.t * o.wag) * 0.55;
+  d.tail.rotation.x = -0.6 - 0.25 * s;
+  d.head.rotation.x = 0.34 * s + (o.happy ? -0.18 : 0) + Math.sin(o.t * 1.3) * 0.05;
+  d.head.rotation.z = o.happy ? Math.sin(o.t * 3) * 0.18 : 0;
+}
 function owl(three, mat) {
   T = three;
   const g = new T.Group(), add = kit();
@@ -587,5 +638,5 @@ function broom(three, mat) {
   return add.mesh(mat);
 }
 
-window.TownScenery = { sky, lights, trees, props, grassTex, unicorn, owl, broom, sunDir };
+window.TownScenery = { sky, lights, trees, props, grassTex, unicorn, owl, broom, sunDir, dog, poseDog };
 })();

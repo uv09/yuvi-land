@@ -393,3 +393,5 @@ body.music .toasts{bottom:calc(290px + env(safe-area-inset-bottom,0px))}
 .chip.on .dot{box-shadow:0 0 0 1.5px rgba(34,21,10,.5)}
 .avmini{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.05);margin-top:10px}
 .avmini svg{width:56px;height:80px;flex:none}
+/* seven buttons on the smallest phones */
+@container (max-width:340px){.hbtns{gap:3px}.hbtn{min-width:38px;min-height:38px}}

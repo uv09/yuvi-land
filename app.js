@@ -904,6 +904,7 @@ function playWorld(atHome) {
 function worldHooks() {
   return {
     enter: h => enterHouse(h),
+    ride: on => { const b = $('#hFly'); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } const j = $('#hJump'); if (j) j.textContent = on ? 'Fly up' : 'Jump'; },
     tap: (h, d) => { if (d < 9) enterHouse(h); else { W.api.goTo(h.spot); onPlaying(); } },
     label: h => (h.mine ? 'Go inside your home' : h.home ? `Visit ${h.name}’s home` : !myHome() && canMove() ? `Unwrap ${h.name}’s home` : `${h.name}’s home is still wrapped`),
     fire: p => { if (room) room.emit('boom', p).catch(() => {}); },
@@ -2039,6 +2040,9 @@ function bindUI() {
   $('#h2d').onclick = () => setMode(false);
   $('#hJump').onclick = () => { if (w3()) W.api.jump(); };
   $('#hDance').onclick = () => { if (w3()) toggleEmotes(); };
+  const hf = $('#hFly'); if (hf) hf.onclick = () => { if (w3()) W.api.ride?.(); };
+  /* on the unicorn, holding the Jump button (now Fly up) climbs */
+  const hj = $('#hJump'); if (hj) { const up = on => () => { if (w3()) W.api.up?.(on); }; hj.addEventListener('pointerdown', up(true)); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) hj.addEventListener(ev, up(false)); }
   $('#emo').onclick = e => { const b = e.target.closest('[data-emo]'); if (b) emote(b.dataset.emo, e.detail); };
   document.addEventListener('pointerdown', e => { if (!$('#emo').hidden && !e.target.closest('#emo, #hDance')) toggleEmotes(false); }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#emo').hidden) { toggleEmotes(false); $('#hDance').focus(); } });

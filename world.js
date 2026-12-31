@@ -739,6 +739,7 @@ function create(root, hooks) {
   const keys = new Set();
   const P = new T.Vector3(0, 0, 18), V = new T.Vector3();
   let heading = 0, vy = 0, onGround = true, phase = 0, jumpReq = false, playing = false, moved = false, flyIn = 0, attract = 0.4, activeOn = true, near = null, homeSpot = null;
+  let riding = false, upHeld = false, myMount = null;
   const cam = { yaw: Math.PI, pitch: 0.36, dist: 11.5 };
   const joy = { on: false, id: null, x: 0, y: 0, cx: 0, cy: 0 };
   const ptrs = new Map();
@@ -751,7 +752,7 @@ function create(root, hooks) {
   joyEl.className = 'joy'; joyEl.hidden = true; joyEl.innerHTML = '<i></i>';
   const hint = document.createElement('p');
   hint.className = 'whint'; hint.hidden = true;
-  hint.textContent = COARSE ? 'Left thumb walks, right thumb looks around. Tap the sky for fireworks.' : 'Walk with W A S D or the arrow keys. Drag to look around, Space to jump, E to go inside, G to dance, H to wave.';
+  hint.textContent = COARSE ? 'Left thumb walks, right thumb looks around. Tap the sky for fireworks, and the unicorn button to fly.' : 'Walk with W A S D or the arrow keys. Drag to look around, Space to jump, R to ride a unicorn, E to go inside or pet a dog, G to dance, H to wave.';
   root.append(prompt, joyEl, hint);
   let hintTimer = 0;
   const showHint = () => { hint.hidden = false; hint.classList.remove('gone'); clearTimeout(hintTimer); hintTimer = setTimeout(() => hint.classList.add('gone'), 14000); };
@@ -760,11 +761,11 @@ function create(root, hooks) {
   function setNear(rec) {
     near = rec;
     if (!rec || !playing) { prompt.hidden = true; return; }
-    prompt.textContent = hooks.label ? hooks.label(rec.h) : rec.h.name;
+    prompt.textContent = rec.dog ? `Pet ${rec.dog.name}` : hooks.label ? hooks.label(rec.h) : rec.h.name;
     if (!COARSE) { const k = document.createElement('kbd'); k.textContent = 'E'; prompt.append(k); }
     prompt.hidden = false;
   }
-  function interact() { if (near && playing) hooks.enter?.(near.h); }
+  function interact() { if (!near || !playing) return; if (near.dog) petDog(near.dog); else hooks.enter?.(near.h); }
   const blocked = () => !activeOn || (hooks.blocked ? hooks.blocked() : false);
   const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight']);
   function typing() { const a = document.activeElement; return !!a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable); }
@@ -781,6 +782,7 @@ function create(root, hooks) {
     else if (e.code === 'KeyF') fireFront();
     else if (e.code === 'KeyG') { e.preventDefault(); if (!e.repeat) nextDance(); }
     else if (e.code === 'KeyH') { e.preventDefault(); if (!e.repeat) wave(); }
+    else if (e.code === 'KeyR') { e.preventDefault(); if (!e.repeat) toggleRide(); }
     else if (/^Digit[1-4]$/.test(e.code)) { e.preventDefault(); if (!e.repeat) startDance(+e.code.slice(5) - 1); }
   }
   function onKeyUp(e) { keys.delete(e.code); }
@@ -927,14 +929,26 @@ function create(root, hooks) {
     if (dancing && (mag > 0.08 || jumpReq)) stopDance();
     const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
     const wx = fx * iy + rx * ix, wz = fz * iy + rz * ix, wl = Math.hypot(wx, wz);
-    const speed = mag > 0.08 ? (run ? 12.5 : 7.2) * (joy.on ? Math.max(0.45, mag) : 1) : 0;
+    const speed = mag > 0.08 ? (run ? (riding ? 19 : 12.5) : riding ? 11 : 7.2) * (joy.on ? Math.max(0.45, mag) : 1) : 0;
     const tvx = wl ? (wx / wl) * speed : 0, tvz = wl ? (wz / wl) * speed : 0;
-    V.x = damp(V.x, tvx, onGround ? 14 : 4, dt); V.z = damp(V.z, tvz, onGround ? 14 : 4, dt);
-    if (jumpReq && onGround) { vy = 11.5; onGround = false; }
-    jumpReq = false;
+    const acc = riding ? 5 : onGround ? 14 : 4;
+    V.x = damp(V.x, tvx, acc, dt); V.z = damp(V.z, tvz, acc, dt);
     const fl = propFx ? propFx.floorAt(P.x, P.z) : 0;
-    vy -= 30 * dt; P.y += vy * dt;
-    if (P.y <= fl || (onGround && vy <= 0 && P.y - fl < 0.3)) { P.y = fl; vy = 0; onGround = true; } else onGround = false;
+    if (riding) {
+      /* on the unicorn: hold Space (or Fly up) to climb, let go to glide back down */
+      jumpReq = false;
+      const up = keys.has('Space') || upHeld;
+      vy = damp(vy, up ? 8 : P.y > fl + 0.02 ? -3.4 : 0, 3.5, dt);
+      P.y = clamp(P.y + vy * dt, fl, FLY_MAX);
+      if (P.y >= FLY_MAX && vy > 0) vy = 0;
+      onGround = P.y <= fl + 0.02;
+      if (onGround && vy < 0) vy = 0;
+    } else {
+      if (jumpReq && onGround) { vy = 11.5; onGround = false; }
+      jumpReq = false;
+      vy -= 30 * dt; P.y += vy * dt;
+      if (P.y <= fl || (onGround && vy <= 0 && P.y - fl < 0.3)) { P.y = fl; vy = 0; onGround = true; } else onGround = false;
+    }
     P.x += V.x * dt; P.z += V.z * dt;
     collide();
     const sp = Math.hypot(V.x, V.z);
@@ -943,7 +957,9 @@ function create(root, hooks) {
   }
   function collide() {
     const pr = 0.5;
+    const high = P.y > 9;
     for (const rec of houses.values()) {
+      if (high) break;
       const dx = P.x - rec.x, dz = P.z - rec.z;
       if (dx * dx + dz * dz > 49) continue;
       const c = Math.cos(rec.rot), s = Math.sin(rec.rot);
@@ -955,6 +971,7 @@ function create(root, hooks) {
       }
     }
     for (const o of obst) {
+      if (high) break;
       const dx = P.x - o.x, dz = P.z - o.z, m = o.r + pr;
       if (Math.abs(dx) > m || Math.abs(dz) > m) continue;
       const d = Math.hypot(dx, dz);
@@ -1067,9 +1084,108 @@ function create(root, hooks) {
     wvw = damp(wvw, waveT > 0 ? 1 : 0, waveT > 0 ? 12 : 8, dt);
     if (wvw > 0.002) F = waveOver(F, wvw, t, WV); else wvw = 0;
     pose(av, F, P.x, P.y, P.z, heading + spinA);
+    if (riding && playing) { if (dancing) stopDance(); poseMount(myMount, av, P.x, P.y, P.z, heading, sp, !onGround, t, wvw > 0.002); }
+    else if (myMount) myMount.g.visible = false;
     av.rig.tick(t);
     av.g.visible = playing; av.shadow.visible = playing && !SH;
   }
+
+  /* ---------- your own unicorn: R or the Fly button to hop on; hold Space (or Fly up) to climb, let go to glide down ---------- */
+  const MOUNT_S = 0.92, SEAT = 0.64, FLY_MAX = 24;
+  function makeMount() {
+    const u = SCN.unicorn(T, avMat);
+    u.g.scale.setScalar(MOUNT_S);
+    if (SH) u.g.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    scene.add(u.g);
+    return u;
+  }
+  /* the unicorn under a rider, and the rider sitting on its back (after their walk or wave pose) */
+  function poseMount(u, a, x, y, z, ry, sp, air, t, waving) {
+    u.g.visible = true;
+    const gait = Math.min(1, sp / 6), ph = t * (5 + sp * 0.8);
+    u.g.position.set(x, y + 1.12 * MOUNT_S + (air ? Math.sin(t * 3) * 0.12 : Math.abs(Math.sin(ph)) * 0.08 * gait), z);
+    u.g.rotation.set(air ? -0.06 : 0, ry, 0);
+    const fl = Math.sin(t * (air ? 7 : 2.4)), fa = air ? 0.6 : 0.15;
+    u.wl.rotation.z = -(0.15 + fl * fa); u.wr.rotation.z = 0.15 + fl * fa;
+    if (air) { const gl = Math.sin(t * 4); u.legs[0].rotation.x = u.legs[1].rotation.x = -0.6 + gl * 0.15; u.legs[2].rotation.x = u.legs[3].rotation.x = 0.55 - gl * 0.15; }
+    else { const s = Math.sin(ph) * 0.65 * gait; u.legs[0].rotation.x = u.legs[3].rotation.x = s; u.legs[1].rotation.x = u.legs[2].rotation.x = -s; }
+    a.g.position.y = u.g.position.y - 1.12 * MOUNT_S + SEAT;
+    a.legN.rotation.set(-0.5, 0, -0.55); a.legP.rotation.set(-0.5, 0, 0.55);
+    a.torso.position.y = 1.0; a.torso.rotation.set(0.1, 0, 0);
+    a.skirt.scale.set(1.3, 0.85, 1.3);
+    if (!waving) { a.armN.rotation.set(-0.85, 0, -0.08); a.armP.rotation.set(-0.85, 0, 0.08); }
+  }
+  function toggleRide(on = !riding) {
+    if (!playing) { play(null); hooks.playing?.(); }
+    on = !!on;
+    if (on === riding) return riding;
+    riding = on; upHeld = false;
+    if (riding) {
+      if (dancing) stopDance();
+      if (!myMount) myMount = makeMount();
+      vy = 0;
+      hint.textContent = COARSE ? 'Hold Fly up to climb, let go to glide down. Tap the unicorn button again to hop off.' : 'Hold Space to fly up, let go to glide down. Press R to hop off.';
+      showHint();
+    } else {
+      if (myMount) myMount.g.visible = false;
+      onGround = false;
+    }
+    hooks.ride?.(riding);
+    return riding;
+  }
+
+  /* ---------- Pluto and Astro, the town's two beagles ----------
+     They trot round the plaza on the same clock for everyone and stop for a rest now and then.
+     Walk up to one and press E (or tap the button) to pet it. */
+  const woofTex = (() => {
+    const c = cnv(256, 100), g = c.getContext('2d');
+    rrect(g, 8, 6, 240, 66, 30); g.fillStyle = 'rgba(255,250,244,.96)'; g.fill();
+    g.beginPath(); g.moveTo(112, 70); g.lineTo(128, 92); g.lineTo(144, 70); g.closePath(); g.fill();
+    g.font = `800 38px ${FT}`; g.fillStyle = '#c2385a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('\u2764\uFE0F Woof!', 128, 40);
+    return texOf(c);
+  })();
+  const DOG_CYCLE = 26, DOG_WALK = 19;
+  const DOGS = [['Pluto', '#e8384f', 0, 1, 10.8], ['Astro', '#2f7dff', Math.PI, -1, 12.4]].map(([name, collar, base, dir, rad], i) => {
+    const d = SCN.dog(T, avMat, { collar });
+    d.g.scale.setScalar(0.9);
+    if (SH) d.g.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    const tg = { name: '', tagC: cnv(256, 72) }; tg.tagT = texOf(tg.tagC); tagAv(tg, name);
+    const tag = new T.Sprite(new T.SpriteMaterial({ map: tg.tagT, transparent: true, depthWrite: false })); tag.scale.set(2.2, 0.62, 1);
+    const woof = new T.Sprite(new T.SpriteMaterial({ map: woofTex, transparent: true, depthWrite: false })); woof.scale.set(1.9, 0.74, 1); woof.visible = false;
+    scene.add(d.g, tag, woof);
+    const o = { ...d, name, base, dir, rad, i, tag, woof, x: Math.sin(base) * rad, z: Math.cos(base) * rad, h: 0, petUntil: 0, sparkT: 0, sit: 0, ph: 0 };
+    o.rec = { dog: o, h: null };
+    return o;
+  });
+  let nearDog = null;
+  function dogPath(d, ct) {
+    const c = ct / DOG_CYCLE + d.i * 0.37, n = Math.floor(c), f = (c - n) * DOG_CYCLE;
+    const wt = n * DOG_WALK + Math.min(f, DOG_WALK), a = d.base + d.dir * wt * 0.085, r = d.rad + Math.sin(wt * 0.21 + d.i * 2) * 1.3;
+    return { x: Math.sin(a) * r, z: Math.cos(a) * r, h: Math.atan2(d.dir * Math.cos(a), -d.dir * Math.sin(a)), walking: f < DOG_WALK };
+  }
+  function stepDogs(dt, t, now) {
+    const ct = Date.now() / 1000;
+    let best = null, bd = 2.8;
+    for (const d of DOGS) {
+      const p = dogPath(d, ct), pet = now < d.petUntil;
+      if (!pet) { d.x = damp(d.x, p.x, 2.5, dt); d.z = damp(d.z, p.z, 2.5, dt); }
+      const lag = Math.hypot(p.x - d.x, p.z - d.z), walk = !pet && (p.walking || lag > 0.6);
+      const th = pet ? Math.atan2(P.x - d.x, P.z - d.z) : lag > 0.6 ? Math.atan2(p.x - d.x, p.z - d.z) : p.walking ? p.h : d.h;
+      d.h += wrapA(th - d.h) * (1 - Math.exp(-6 * dt));
+      d.sit = damp(d.sit, walk ? 0 : 1, 5, dt);
+      if (walk) d.ph += dt * 10;
+      SCN.poseDog(d, { sit: d.sit, ph: d.ph, walk: walk ? 1 : 0, wag: pet ? 18 : walk ? 8 : 4, t, happy: pet });
+      d.g.position.set(d.x, 0, d.z); d.g.rotation.y = d.h;
+      d.tag.position.set(d.x, 1.65, d.z);
+      d.woof.visible = pet;
+      if (pet) d.woof.position.set(d.x, 2.35 + Math.sin(t * 5) * 0.06, d.z);
+      if (pet && !RM && now > d.sparkT) { d.sparkT = now + 120; addP(d.x + (Math.random() - 0.5) * 0.7, 1.1, d.z + (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.5, 1.5 + Math.random(), (Math.random() - 0.5) * 0.5, 1, 0.45, 0.65, 1.3); }
+      const dd = Math.hypot(P.x - d.x, P.z - d.z);
+      if (playing && dd < bd && P.y < 1.5) { bd = dd; best = d; }
+    }
+    return best;
+  }
+  function petDog(d) { d.petUntil = performance.now() + 3600; hooks.sound?.('pop', 0.6); }
 
   /* ---------- everyone else walking the town ----------
      Each friend's own screen sends where their character stands a few times a second (see app.js and fire.js).
@@ -1085,7 +1201,8 @@ function create(root, hooks) {
       others.set(id, o);
     } else if (Math.hypot(x - o.x, z - o.z) > 14) { o.x = x; o.z = z; } /* a jump across town: no gliding through houses */
     o.tx = x; o.tz = z; o.ty = y; o.th = r;
-    const raw = Math.round(+s.m || 0), wav = raw === 5, m = wav ? 0 : clamp(raw, 0, DANCES.length);
+    const raw = Math.round(+s.m || 0), wav = raw === 5, rides = raw === 6, m = wav || rides ? 0 : clamp(raw, 0, DANCES.length);
+    o.ride = rides;
     if (wav && !o.wv) bubble(o.a, '\u{1F44B} Hi!');
     o.wv = wav;
     if (m !== o.m) {
@@ -1103,6 +1220,7 @@ function create(root, hooks) {
   }
   function dropOther(o) {
     scene.remove(o.a.g, o.a.shadow);
+    if (o.mount) scene.remove(o.mount.g);
     o.a.tag.material.dispose(); o.a.tagT.dispose();
     if (o.a.bub) { o.a.bub.material.dispose(); o.a.bubT.dispose(); }
     others.delete(o.id);
@@ -1112,7 +1230,7 @@ function create(root, hooks) {
       const a = o.a, live = now - o.heard < STALE;
       if (a.g.visible !== live) a.g.visible = live;
       a.shadow.visible = live && !SH;
-      if (!live) continue;
+      if (!live) { if (o.mount) o.mount.g.visible = false; continue; }
       const px = o.x, pz = o.z;
       o.x = damp(o.x, o.tx, 9, dt); o.z = damp(o.z, o.tz, 9, dt); o.y = damp(o.y, o.ty, 16, dt);
       o.h += wrapA(o.th - o.h) * (1 - Math.exp(-10 * dt));
@@ -1133,6 +1251,8 @@ function create(root, hooks) {
       o.wvw = damp(o.wvw, o.wv ? 1 : 0, o.wv ? 12 : 8, dt);
       if (o.wvw > 0.002) F = waveOver(F, o.wvw, t + o.seed, o.WV); else o.wvw = 0;
       pose(a, F, o.x, o.y, o.z, o.h + o.spin);
+      if (o.ride) { if (!o.mount) o.mount = makeMount(); poseMount(o.mount, a, o.x, o.y, o.z, o.h, o.sp, !ground, t + o.seed, o.wvw > 0.002); }
+      else if (o.mount) o.mount.g.visible = false;
       a.rig.tick(t + o.seed);
       bubbleTick(a, now);
     }
@@ -1142,7 +1262,7 @@ function create(root, hooks) {
   const sent = { x: 1e9, z: 0, r: 0, y: 0, m: -1 };
   function sendPos(now) {
     if (!hooks.pos || !playing) return;
-    const m = dancing ? dm + 1 : waveT > 0 ? 5 : 0, dx = P.x - sent.x, dz = P.z - sent.z;
+    const m = riding ? 6 : dancing ? dm + 1 : waveT > 0 ? 5 : 0, dx = P.x - sent.x, dz = P.z - sent.z;
     const changed = dx * dx + dz * dz > 0.0025 || Math.abs(wrapA(heading - sent.r)) > 0.04 || Math.abs(P.y - sent.y) > 0.04 || m !== sent.m;
     if (now - sentAt < (changed ? 110 : 12000)) return;
     sentAt = now; sent.x = P.x; sent.z = P.z; sent.r = heading; sent.y = P.y; sent.m = m;
@@ -1185,11 +1305,13 @@ function create(root, hooks) {
       const d = Math.hypot(P.x - rec.dx, P.z - rec.dz);
       if (d < bd) { bd = d; best = rec; }
     }
+    if (!best && nearDog && !riding) best = nearDog.rec;
     if (best !== near) setNear(best);
   }
   let ambT = 0, twT = 0;
   function update(dt, t) {
     const now = performance.now();
+    nearDog = stepDogs(dt, t, now);
     if (playing) { move(dt); checkNear(); }
     animate(dt, t);
     stepOthers(dt, t, now);
@@ -1271,6 +1393,8 @@ function create(root, hooks) {
     setHouses, setMe, setClock, flare, storm, play, goTo, placeOutside, active, fireFront,
     boom: (p, label, vol) => launch(p, label, vol),
     jump: () => { if (!playing) { play(null); hooks.playing?.(); } jumpReq = true; },
+    ride: on => toggleRide(on), riding: () => riding, up: on => { upHeld = !!on; },
+    dogs: () => DOGS.map(d => ({ name: d.name, x: +d.x.toFixed(2), z: +d.z.toFixed(2) })),
     dance: i => (i === undefined || i === null ? nextDance() : startDance(typeof i === 'string' ? Math.max(0, DANCES.indexOf(i)) : i)),
     wave: () => wave(),
     dances: () => DANCES.slice(),
