@@ -518,7 +518,38 @@ function joinRoom() {
     if (S.view === 'home' && S.visit === d.to && d.to !== S.me.id) knockAnim(whoName(m));
   }, no);
   room.on('cheer', m => { if (m.sameTab) return; const d = m.data || {}; if (S.view === 'home' && S.visit === d.home) popPin(String(d.pin || '')); }, no);
+  if (room.watchPos) room.watchPos(onPos);
   pushPresence();
+}
+
+/* ---------- everyone walking the 3D town, live ----------
+   Your screen sends where your character stands while you walk (world.js decides when, fire.js keeps it at pos/<you>/<this tab>);
+   everyone else's arrives here and goes to the world with their name, colours and character. */
+const CROWD = { peers: {}, on: false, self: /[?&]mpself\b/.test(location.search) };
+function mpLook(uid) {
+  const h = S.homes[uid], p = S.peers.find(x => x.by === uid);
+  return { name: h?.name || clip(p?.presence?.n, 24) || 'Friend', shirt: h?.wall || '#8fc3ff', scarf: h?.roof || '#ff5f8f', av: h?.av || '' };
+}
+function mpApply(uid) {
+  if (!w3()) return;
+  let best = null;
+  for (const [peer, d] of Object.entries(CROWD.peers[uid] || {})) {
+    if (!d || typeof d !== 'object' || peer === room?.peerId) continue;
+    if (!best || (+d.t || 0) > (+best.t || 0)) best = d;
+  }
+  if (!best) { W.api.remote(uid, null); return; }
+  W.api.remote(uid, { x: num(best.x, -400, 400, 0), z: num(best.z, -400, 400, 0), y: num(best.y, 0, 25, 0), r: num(best.r, -7, 7, 0), m: num(best.m, 0, 9, 0), age: room?.serverNow ? Math.max(0, room.serverNow() - (+best.t || 0)) : 0, look: mpLook(uid) });
+}
+function onPos(uid, val) {
+  if (uid === S.me.id && !CROWD.self) return;
+  if (val && typeof val === 'object') CROWD.peers[uid] = val; else delete CROWD.peers[uid];
+  mpApply(uid);
+}
+function mpSend(d) {
+  if (!room || !room.track) return;
+  if (!d || !canMove()) { if (CROWD.on) { CROWD.on = false; room.track(null); } return; }
+  CROWD.on = true;
+  room.track(d);
 }
 function whoName(m) {
   if (m.by && S.homes[m.by]) return S.homes[m.by].name;
@@ -854,6 +885,7 @@ function worldHooks() {
     sound: (k, v) => { if (k === 'whistle') whistle(v); else if (k === 'pop') pop(v); },
     playing: onPlaying,
     dance: onDance,
+    pos: mpSend,
     blocked: () => S.view !== 'lane' || !$('#ov').hidden
   };
 }
@@ -887,6 +919,7 @@ function syncWorld() {
     return { key: 'r:' + it.slug, spot: it.spot, home: null, slug: it.slug, name: inv.name, sub: 'Still wrapped', dot: false, ...lk, wrapped: true, mine: false, open: false };
   }));
   W.api.setMe({ name: myName() || 'You', shirt: mh?.wall || '#8fc3ff', scarf: mh?.roof || '#ff5f8f', av: mh?.av || '', spot: me ? spotOf(me) ?? null : null });
+  for (const uid of Object.keys(CROWD.peers)) mpApply(uid);
 }
 function openFriends() {
   const pres = presenceIndex(), me = S.me.id, d3 = w3();
@@ -1665,7 +1698,11 @@ function chatList() {
 function chatUnread() { const me = S.me.id; return chatList().filter(m => m.uid !== me && m.at > S.chat.read).length; }
 function chatTick() {
   const C = S.chat, me = S.me.id, list = chatList(), fresh = [];
-  for (const m of list) if (!C.seen.has(m.k)) { C.seen.add(m.k); if (m.uid !== me) fresh.push(m); }
+  for (const m of list) if (!C.seen.has(m.k)) {
+    C.seen.add(m.k);
+    if (C.ready && w3()) W.api.say(m.uid === me ? null : m.uid, m.t);
+    if (m.uid !== me) fresh.push(m);
+  }
   if (!C.ready) { if (C.got) C.ready = true; }
   else if (fresh.length && !C.open && Date.now() - C.lastToast > 15000) {
     C.lastToast = Date.now();

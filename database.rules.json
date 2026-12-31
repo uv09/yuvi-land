@@ -64,6 +64,22 @@
         ".write": "auth != null && auth.uid === $uid && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)"
       }
     },
+    "pos": {
+      ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
+        "$peer": {
+          ".validate": "$peer.length <= 16 && newData.hasChildren(['x', 'z', 't'])",
+          "x": { ".validate": "newData.isNumber() && newData.val() > -500 && newData.val() < 500" },
+          "z": { ".validate": "newData.isNumber() && newData.val() > -500 && newData.val() < 500" },
+          "y": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 30" },
+          "r": { ".validate": "newData.isNumber() && newData.val() > -7 && newData.val() < 7" },
+          "m": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9" },
+          "t": { ".validate": "newData.isNumber() && newData.val() <= now + 1000" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
     "events": {
       ".read": "auth != null && (root.child('members/' + auth.uid).exists() || root.child('meta/host').val() === auth.uid)",
       ".indexOn": ["at"],

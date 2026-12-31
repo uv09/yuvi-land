@@ -1,6 +1,7 @@
 /* Yuvi Land in 3D: the walkable town. Plain script, no build step; needs THREE r149 (its UMD build) first.
    app.js calls YuviWorld.create(root, hooks) and feeds it the houses from the shared data.
-   Houses stand in a ring around a plaza with a lantern tower; each viewer walks their own character.
+   Houses stand in a ring around a plaza with a lantern tower; each viewer walks their own character
+   and sees everyone else's walking, jumping and dancing live, with their name and chat over their head.
    This file only draws and handles controls: it saves nothing. */
 (() => {
 'use strict';
@@ -431,68 +432,110 @@ function create(root, hooks) {
     refreshLanterns();
   }
 
-  /* ---------- your character ---------- */
-  const av = (() => {
-    const g = new T.Group(), skin = lam('#d9a066'), hair = lam('#24170f'), pants = lam('#2d3b5e'), shoe = lam('#1b1b22');
-    const shirt = new T.MeshLambertMaterial({ color: '#8fc3ff' }), scarf = new T.MeshLambertMaterial({ color: ROSE });
-    const mk = (geo, mat, parent) => { const m = new T.Mesh(geo, mat); parent.add(m); return m; };
-    const leg = x => { const p = new T.Group(); p.position.set(x, 1.0, 0); mk(bx(0.38, 0.9, 0.42, 0, -0.45, 0), pants, p); mk(bx(0.4, 0.2, 0.52, 0, -0.92, 0.05), shoe, p); g.add(p); return p; };
-    const legN = leg(-0.22), legP = leg(0.22);
-    const torso = new T.Group(); torso.position.y = 1.0; g.add(torso);
-    mk(bx(0.98, 1.05, 0.56, 0, 0.52, 0), shirt, torso);
-    mk(bx(1.04, 0.2, 0.62, 0, 1.03, 0), scarf, torso);
-    mk(bx(0.26, 0.5, 0.1, 0.24, 0.76, 0.33), scarf, torso);
-    /* the girl's dress: a flared skirt in the shirt colour, hung from the waist so it bobs with her */
-    const skirt = new T.Group(); torso.add(skirt);
+  /* ---------- characters: yours, and everyone else walking the town ----------
+     Every character is built from the same shared shapes; only the shirt and scarf colours are its own. */
+  let AVG = null;
+  function avGeo() {
+    if (AVG) return AVG;
     const sk = new T.CylinderGeometry(0.72, 0.98, 0.62, 4, 1).toNonIndexed();
     sk.rotateY(Math.PI / 4); sk.scale(1, 1, 0.64); sk.translate(0, -0.22, 0); sk.computeVertexNormals();
-    mk(sk, shirt, skirt);
+    AVG = {
+      pants: bx(0.38, 0.9, 0.42, 0, -0.45, 0), shoe: bx(0.4, 0.2, 0.52, 0, -0.92, 0.05),
+      body: bx(0.98, 1.05, 0.56, 0, 0.52, 0),
+      scarf: mergeGeo([bx(1.04, 0.2, 0.62, 0, 1.03, 0), bx(0.26, 0.5, 0.1, 0.24, 0.76, 0.33)]),
+      skirt: sk, /* the girl's dress: a flared skirt in the shirt colour, hung from the waist so it bobs with her */
+      face: bx(0.8, 0.76, 0.76, 0, 0.38, 0),
+      feat: mergeGeo([bx(0.1, 0.15, 0.04, -0.18, 0.42, 0.39), bx(0.1, 0.15, 0.04, 0.18, 0.42, 0.39), bx(0.22, 0.05, 0.04, 0, 0.22, 0.39)]),
+      /* short hair with a little quiff (boy), or long hair, fringe, bow and blush (girl) */
+      hairB: mergeGeo([bx(0.86, 0.24, 0.82, 0, 0.8, 0), bx(0.86, 0.55, 0.22, 0, 0.5, -0.32), bx(0.44, 0.14, 0.22, 0.14, 0.92, 0.28)]),
+      hairG: mergeGeo([bx(0.88, 0.26, 0.84, 0, 0.8, 0), bx(0.9, 1.08, 0.24, 0, 0.3, -0.34), bx(0.14, 0.8, 0.56, -0.45, 0.4, -0.06), bx(0.14, 0.8, 0.56, 0.45, 0.4, -0.06), bx(0.8, 0.13, 0.08, 0, 0.67, 0.37)]),
+      bow: mergeGeo([bx(0.18, 0.16, 0.1, 0.17, 0.97, 0.12), bx(0.18, 0.16, 0.1, 0.43, 0.97, 0.12), bx(0.09, 0.11, 0.13, 0.3, 0.97, 0.12)]),
+      blush: mergeGeo([bx(0.13, 0.06, 0.03, -0.26, 0.29, 0.39), bx(0.13, 0.06, 0.03, 0.26, 0.29, 0.39)]),
+      sleeve: bx(0.3, 0.86, 0.34, 0, -0.43, 0), hand: bx(0.28, 0.22, 0.3, 0, -0.95, 0),
+      shadow: new T.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2)
+    };
+    return AVG;
+  }
+  function makeAv() {
+    const G = avGeo(), g = new T.Group(), skin = lam('#d9a066'), hair = lam('#24170f'), pants = lam('#2d3b5e'), shoe = lam('#1b1b22');
+    const shirt = new T.MeshLambertMaterial({ color: '#8fc3ff' }), scarf = new T.MeshLambertMaterial({ color: ROSE });
+    const mk = (geo, mat, parent) => { const m = new T.Mesh(geo, mat); parent.add(m); return m; };
+    const leg = x => { const p = new T.Group(); p.position.set(x, 1.0, 0); mk(G.pants, pants, p); mk(G.shoe, shoe, p); g.add(p); return p; };
+    const legN = leg(-0.22), legP = leg(0.22);
+    const torso = new T.Group(); torso.position.y = 1.0; g.add(torso);
+    mk(G.body, shirt, torso); mk(G.scarf, scarf, torso);
+    const skirt = new T.Group(); torso.add(skirt); mk(G.skirt, shirt, skirt);
     const head = new T.Group(); head.position.y = 1.12; torso.add(head);
-    mk(bx(0.8, 0.76, 0.76, 0, 0.38, 0), skin, head);
-    mk(bx(0.1, 0.15, 0.04, -0.18, 0.42, 0.39), M.dark, head);
-    mk(bx(0.1, 0.15, 0.04, 0.18, 0.42, 0.39), M.dark, head);
-    mk(bx(0.22, 0.05, 0.04, 0, 0.22, 0.39), M.dark, head);
-    /* short hair with a little quiff (boy), or long hair, fringe, bow and blush (girl) */
+    mk(G.face, skin, head); mk(G.feat, M.dark, head);
     const hairB = new T.Group(), hairG = new T.Group(); head.add(hairB, hairG);
-    mk(bx(0.86, 0.24, 0.82, 0, 0.8, 0), hair, hairB);
-    mk(bx(0.86, 0.55, 0.22, 0, 0.5, -0.32), hair, hairB);
-    mk(bx(0.44, 0.14, 0.22, 0.14, 0.92, 0.28), hair, hairB);
-    mk(bx(0.88, 0.26, 0.84, 0, 0.8, 0), hair, hairG);
-    mk(bx(0.9, 1.08, 0.24, 0, 0.3, -0.34), hair, hairG);
-    mk(bx(0.14, 0.8, 0.56, -0.45, 0.4, -0.06), hair, hairG);
-    mk(bx(0.14, 0.8, 0.56, 0.45, 0.4, -0.06), hair, hairG);
-    mk(bx(0.8, 0.13, 0.08, 0, 0.67, 0.37), hair, hairG);
-    mk(bx(0.18, 0.16, 0.1, 0.17, 0.97, 0.12), scarf, hairG);
-    mk(bx(0.18, 0.16, 0.1, 0.43, 0.97, 0.12), scarf, hairG);
-    mk(bx(0.09, 0.11, 0.13, 0.3, 0.97, 0.12), scarf, hairG);
-    mk(bx(0.13, 0.06, 0.03, -0.26, 0.29, 0.39), lam('#ff8fa3'), hairG);
-    mk(bx(0.13, 0.06, 0.03, 0.26, 0.29, 0.39), lam('#ff8fa3'), hairG);
+    mk(G.hairB, hair, hairB);
+    mk(G.hairG, hair, hairG); mk(G.bow, scarf, hairG); mk(G.blush, lam('#ff8fa3'), hairG);
     hairG.visible = skirt.visible = false;
-    const arm = x => { const p = new T.Group(); p.position.set(x, 0.98, 0); mk(bx(0.3, 0.86, 0.34, 0, -0.43, 0), shirt, p); mk(bx(0.28, 0.22, 0.3, 0, -0.95, 0), skin, p); torso.add(p); return p; };
+    const arm = x => { const p = new T.Group(); p.position.set(x, 0.98, 0); mk(G.sleeve, shirt, p); mk(G.hand, skin, p); torso.add(p); return p; };
     const armN = arm(-0.64), armP = arm(0.64);
     const tagC = cnv(256, 72), tagT = texOf(tagC);
     const tag = new T.Sprite(new T.SpriteMaterial({ map: tagT, transparent: true, depthWrite: false }));
     tag.position.y = 3.55; tag.scale.set(2.7, 0.76, 1); g.add(tag);
-    const shadow = new T.Mesh(new T.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2), M.shadow);
+    const shadow = new T.Mesh(G.shadow, M.shadow);
     scene.add(g, shadow);
-    return { g, legN, legP, armN, armP, torso, head, shirt, scarf, tag, tagC, tagT, shadow, hairB, hairG, skirt, name: '' };
-  })();
+    return { g, legN, legP, armN, armP, torso, head, shirt, scarf, tag, tagC, tagT, shadow, hairB, hairG, skirt, name: '', bub: null, bubUntil: 0 };
+  }
+  function lookAv(a, o) {
+    if (o.shirt) a.shirt.color.set(o.shirt);
+    if (o.scarf) a.scarf.color.set(o.scarf);
+    if ('av' in o) { const girl = o.av === 'girl'; a.hairG.visible = a.skirt.visible = girl; a.hairB.visible = !girl; }
+  }
+  function tagAv(a, name) {
+    if (name === a.name) return;
+    a.name = name;
+    const g = a.tagC.getContext('2d');
+    g.clearRect(0, 0, 256, 72); g.font = `800 40px ${FT}`;
+    const w = Math.min(244, g.measureText(name).width + 34);
+    rrect(g, 128 - w / 2, 6, w, 58, 22); g.fillStyle = 'rgba(6,22,28,.78)'; g.fill();
+    g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128, 37);
+    a.tagT.needsUpdate = true;
+  }
+  /* a chat bubble over someone's head for a few seconds */
+  function bubble(a, text) {
+    if (!a.bub) {
+      a.bubC = cnv(512, 256); a.bubT = texOf(a.bubC);
+      a.bub = new T.Sprite(new T.SpriteMaterial({ map: a.bubT, transparent: true, depthWrite: false }));
+      a.bub.center.set(0.5, 0); a.bub.position.y = 3.95; a.bub.scale.set(5, 2.5, 1); a.g.add(a.bub);
+    }
+    const g = a.bubC.getContext('2d'), MAXW = 430, LH = 42;
+    g.clearRect(0, 0, 512, 256); g.font = `700 34px ${FB}`;
+    const lines = []; let cur = '', more = false;
+    const words = String(text).replace(/\s+/g, ' ').trim().split(' ');
+    for (let i = 0; i < words.length; i++) {
+      let w = words[i];
+      while (g.measureText(w).width > MAXW) { let k = w.length - 1; while (k > 1 && g.measureText(w.slice(0, k)).width > MAXW) k--; words.splice(i + 1, 0, w.slice(k)); w = w.slice(0, k); }
+      const nx = cur ? cur + ' ' + w : w;
+      if (g.measureText(nx).width > MAXW && cur) { lines.push(cur); cur = w; if (lines.length === 3) { more = true; break; } } else cur = nx;
+    }
+    if (!more && cur) lines.push(cur);
+    if (more) { let l = lines[2]; while (l.length > 1 && g.measureText(l + '…').width > MAXW) l = l.slice(0, -1); lines[2] = l + '…'; }
+    if (!lines.length) return;
+    const w = Math.min(500, Math.max(...lines.map(l => g.measureText(l).width)) + 48), h = lines.length * LH + 28, y0 = 256 - h - 20;
+    g.fillStyle = 'rgba(255,251,238,.97)';
+    rrect(g, 256 - w / 2, y0, w, h, 26); g.fill();
+    g.beginPath(); g.moveTo(240, y0 + h - 2); g.lineTo(256, y0 + h + 17); g.lineTo(272, y0 + h - 2); g.closePath(); g.fill();
+    g.fillStyle = '#17242b'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    lines.forEach((l, i) => g.fillText(l, 256, y0 + 14 + LH * i + LH / 2 + 1));
+    a.bubT.needsUpdate = true;
+    a.bub.material.opacity = 1; a.bub.visible = true;
+    a.bubUntil = performance.now() + 4500 + Math.min(4000, String(text).length * 60);
+  }
+  function bubbleTick(a, now) {
+    if (!a.bub || !a.bub.visible) return;
+    const left = a.bubUntil - now;
+    if (left <= 0) a.bub.visible = false; else a.bub.material.opacity = Math.min(1, left / 400);
+  }
+  const av = makeAv();
   function setMe(o) {
     o = o || {};
     if ('spot' in o) homeSpot = Number.isInteger(o.spot) ? o.spot : null;
-    if (o.shirt) av.shirt.color.set(o.shirt);
-    if (o.scarf) av.scarf.color.set(o.scarf);
-    if ('av' in o) { const girl = o.av === 'girl'; av.hairG.visible = av.skirt.visible = girl; av.hairB.visible = !girl; }
-    const name = String(o.name || 'You').slice(0, 24);
-    if (name !== av.name) {
-      av.name = name;
-      const g = av.tagC.getContext('2d');
-      g.clearRect(0, 0, 256, 72); g.font = `800 40px ${FT}`;
-      const w = Math.min(244, g.measureText(name).width + 34);
-      rrect(g, 128 - w / 2, 6, w, 58, 22); g.fillStyle = 'rgba(6,22,28,.78)'; g.fill();
-      g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128, 37);
-      av.tagT.needsUpdate = true;
-    }
+    lookAv(av, o);
+    tagAv(av, String(o.name || 'You').slice(0, 24));
   }
   setMe({});
 
@@ -892,20 +935,35 @@ function create(root, hooks) {
     }
     return o;
   }
+  /* the walking pose for a speed: legs and arms swing, a little bob; in the air, legs tucked and arms out */
+  function walkPose(W, sp, ground, ph, dt, t) {
+    if (ground) {
+      const k = clamp(sp / 7, 0, 1.15);
+      const sw = Math.sin(ph) * 0.75 * k;
+      W.lNx = sw; W.lPx = -sw; W.aNx = -sw * 0.9; W.aPx = sw * 0.9;
+      W.aNz = damp(W.aNz, -0.06, 12, dt); W.aPz = damp(W.aPz, 0.06, 12, dt);
+      W.tY = 1.0 + Math.abs(Math.cos(ph)) * 0.09 * k + (k < 0.05 ? Math.sin(t * 2.2) * 0.015 : 0);
+    } else {
+      W.lNx = damp(W.lNx, 0.5, 10, dt); W.lPx = damp(W.lPx, -0.3, 10, dt);
+      W.aNz = damp(W.aNz, -0.95, 10, dt); W.aPz = damp(W.aPz, 0.95, 10, dt);
+      W.aNx = W.aPx = damp(W.aNx, -0.2, 10, dt);
+    }
+  }
+  function pose(a, F, x, y, z, ry) {
+    a.legN.rotation.set(F.lNx, 0, F.lNz); a.legP.rotation.set(F.lPx, 0, F.lPz);
+    a.armN.rotation.set(F.aNx, 0, F.aNz); a.armP.rotation.set(F.aPx, 0, F.aPz);
+    a.armN.position.y = F.aNy; a.armP.position.y = F.aPy;
+    a.torso.position.y = F.tY; a.torso.rotation.set(F.tX, 0, F.tZ);
+    a.head.rotation.set(F.hX, F.hY, F.hZ);
+    a.skirt.scale.set(F.sk, 1 - (F.sk - 1) * 0.45, F.sk);
+    a.g.position.set(x, y + F.gY, z); a.g.rotation.y = ry;
+    a.shadow.position.set(x, 0.035, z);
+    a.shadow.scale.setScalar(1 / (1 + (y + F.gY) * 0.25));
+  }
   function animate(dt, t) {
     const sp = Math.hypot(V.x, V.z);
-    if (onGround) {
-      const k = clamp(sp / 7, 0, 1.15);
-      phase += dt * sp * 1.45;
-      const sw = Math.sin(phase) * 0.75 * k;
-      WK.lNx = sw; WK.lPx = -sw; WK.aNx = -sw * 0.9; WK.aPx = sw * 0.9;
-      WK.aNz = damp(WK.aNz, -0.06, 12, dt); WK.aPz = damp(WK.aPz, 0.06, 12, dt);
-      WK.tY = 1.0 + Math.abs(Math.cos(phase)) * 0.09 * k + (k < 0.05 ? Math.sin(t * 2.2) * 0.015 : 0);
-    } else {
-      WK.lNx = damp(WK.lNx, 0.5, 10, dt); WK.lPx = damp(WK.lPx, -0.3, 10, dt);
-      WK.aNz = damp(WK.aNz, -0.95, 10, dt); WK.aPz = damp(WK.aPz, 0.95, 10, dt);
-      WK.aNx = WK.aPx = damp(WK.aNx, -0.2, 10, dt);
-    }
+    if (onGround) phase += dt * sp * 1.45;
+    walkPose(WK, sp, onGround, phase, dt, t);
     dw = damp(dw, dancing ? 1 : 0, dancing ? 8 : 12, dt);
     let F = WK;
     if (dw > 0.002) {
@@ -916,17 +974,84 @@ function create(root, hooks) {
     } else dw = 0;
     if (dancing && dm === 1) spinA = (spinA + dt * TAU * BEATS / 2) % TAU;
     else if (spinA) { const to = spinA < Math.PI ? 0 : TAU, st = dt * 16; spinA = Math.abs(to - spinA) <= st ? 0 : spinA + Math.sign(to - spinA) * st; }
-    av.legN.rotation.set(F.lNx, 0, F.lNz); av.legP.rotation.set(F.lPx, 0, F.lPz);
-    av.armN.rotation.set(F.aNx, 0, F.aNz); av.armP.rotation.set(F.aPx, 0, F.aPz);
-    av.armN.position.y = F.aNy; av.armP.position.y = F.aPy;
-    av.torso.position.y = F.tY; av.torso.rotation.set(F.tX, 0, F.tZ);
-    av.head.rotation.set(F.hX, F.hY, F.hZ);
-    av.skirt.scale.set(F.sk, 1 - (F.sk - 1) * 0.45, F.sk);
-    av.g.position.set(P.x, P.y + F.gY, P.z); av.g.rotation.y = heading + spinA;
-    av.shadow.position.set(P.x, 0.035, P.z);
-    av.shadow.scale.setScalar(1 / (1 + (P.y + F.gY) * 0.25));
+    pose(av, F, P.x, P.y, P.z, heading + spinA);
     av.g.visible = av.shadow.visible = playing;
   }
+
+  /* ---------- everyone else walking the town ----------
+     Each friend's own screen sends where their character stands a few times a second (see app.js and fire.js).
+     Here they glide smoothly between those points, walk, jump and dance with the same poses as yours,
+     and fade out if their screen goes quiet for a minute (phone locked, tab closed). */
+  const others = new Map(), STALE = 60000;
+  function remote(id, s) {
+    let o = others.get(id);
+    if (!s) { if (o) dropOther(o); return; }
+    const x = clamp(+s.x || 0, -400, 400), z = clamp(+s.z || 0, -400, 400), y = clamp(+s.y || 0, 0, 25), r = +s.r || 0;
+    if (!o) {
+      o = { id, a: makeAv(), x, z, y, h: r, tx: x, tz: z, ty: y, th: r, m: 0, dm: 0, pm: -1, mw: 1, dw: 0, beat: 0, spin: 0, sp: 0, ph: Math.random() * TAU, seed: Math.random() * 9, heard: 0, look: '', WK: { ...NEU }, D1: { ...NEU }, D2: { ...NEU }, OUT: { ...NEU } };
+      others.set(id, o);
+    } else if (Math.hypot(x - o.x, z - o.z) > 14) { o.x = x; o.z = z; } /* a jump across town: no gliding through houses */
+    o.tx = x; o.tz = z; o.ty = y; o.th = r;
+    const m = clamp(Math.round(+s.m || 0), 0, DANCES.length);
+    if (m !== o.m) {
+      if (m) {
+        if (o.m && o.dw > 0.05) { o.pm = o.dm; o.mw = 0; } else { o.pm = -1; o.mw = 1; if (o.dw < 0.05) o.beat = 0; }
+        o.dm = m - 1;
+      }
+      o.m = m;
+    }
+    o.heard = performance.now() - clamp(+s.age || 0, 0, 1e9);
+    if (s.look) {
+      const k = JSON.stringify(s.look);
+      if (k !== o.look) { o.look = k; lookAv(o.a, s.look); tagAv(o.a, String(s.look.name || 'Friend').slice(0, 24)); }
+    }
+  }
+  function dropOther(o) {
+    scene.remove(o.a.g, o.a.shadow);
+    o.a.tag.material.dispose(); o.a.tagT.dispose(); o.a.shirt.dispose(); o.a.scarf.dispose();
+    if (o.a.bub) { o.a.bub.material.dispose(); o.a.bubT.dispose(); }
+    others.delete(o.id);
+  }
+  function stepOthers(dt, t, now) {
+    for (const o of others.values()) {
+      const a = o.a, live = now - o.heard < STALE;
+      if (a.g.visible !== live) a.g.visible = a.shadow.visible = live;
+      if (!live) continue;
+      const px = o.x, pz = o.z;
+      o.x = damp(o.x, o.tx, 9, dt); o.z = damp(o.z, o.tz, 9, dt); o.y = damp(o.y, o.ty, 16, dt);
+      o.h += wrapA(o.th - o.h) * (1 - Math.exp(-10 * dt));
+      o.sp = damp(o.sp, dt > 0 ? Math.min(20, Math.hypot(o.x - px, o.z - pz) / dt) : 0, 8, dt);
+      const ground = o.ty < 0.05 && o.y < 0.3;
+      if (ground) o.ph += dt * o.sp * 1.45;
+      walkPose(o.WK, o.sp, ground, o.ph, dt, t + o.seed);
+      o.dw = damp(o.dw, o.m ? 1 : 0, o.m ? 8 : 12, dt);
+      let F = o.WK;
+      if (o.dw > 0.002) {
+        o.beat += dt * BEATS;
+        dpose(o.dm, o.beat, o.D1);
+        if (o.pm >= 0 && o.mw < 1) { o.mw = Math.min(1, o.mw + dt * 4); mix(dpose(o.pm, o.beat, o.D2), o.D1, o.mw * o.mw * (3 - 2 * o.mw), o.D1); }
+        F = mix(o.WK, o.D1, o.dw, o.OUT);
+      } else o.dw = 0;
+      if (o.m && o.dm === 1) o.spin = (o.spin + dt * TAU * BEATS / 2) % TAU;
+      else if (o.spin) { const to = o.spin < Math.PI ? 0 : TAU, st = dt * 16; o.spin = Math.abs(to - o.spin) <= st ? 0 : o.spin + Math.sign(to - o.spin) * st; }
+      pose(a, F, o.x, o.y, o.z, o.h + o.spin);
+      bubbleTick(a, now);
+    }
+  }
+  /* your side of it: where you are, a few times a second while you move, and every 12 s while you stand still */
+  let sentAt = 0;
+  const sent = { x: 1e9, z: 0, r: 0, y: 0, m: -1 };
+  function sendPos(now) {
+    if (!hooks.pos || !playing) return;
+    const m = dancing ? dm + 1 : 0, dx = P.x - sent.x, dz = P.z - sent.z;
+    const changed = dx * dx + dz * dz > 0.0025 || Math.abs(wrapA(heading - sent.r)) > 0.04 || Math.abs(P.y - sent.y) > 0.04 || m !== sent.m;
+    if (now - sentAt < (changed ? 110 : 12000)) return;
+    sentAt = now; sent.x = P.x; sent.z = P.z; sent.r = heading; sent.y = P.y; sent.m = m;
+    const d = { x: +P.x.toFixed(2), z: +P.z.toFixed(2), r: +wrapA(heading).toFixed(2), m };
+    if (P.y > 0.01) d.y = +P.y.toFixed(2);
+    hooks.pos(d);
+  }
+  function unsend() { sentAt = 0; sent.x = 1e9; sent.m = -1; hooks.pos?.(null); }
   function updateCam(dt) {
     if (!playing) {
       attract += dt * (RM ? 0 : 0.045);
@@ -965,8 +1090,12 @@ function create(root, hooks) {
   }
   let ambT = 0, twT = 0;
   function update(dt, t) {
+    const now = performance.now();
     if (playing) { move(dt); checkNear(); }
     animate(dt, t);
+    stepOthers(dt, t, now);
+    bubbleTick(av, now);
+    sendPos(now);
     updateCam(dt);
     for (const rec of houses.values()) {
       const want = rec.h.open ? 1 : 0;
@@ -1021,7 +1150,7 @@ function create(root, hooks) {
     if (on === activeOn) return;
     activeOn = on;
     if (on) { last = performance.now(); resize(); renderer.setAnimationLoop(loop); }
-    else { renderer.setAnimationLoop(null); keys.clear(); joyEnd(); ptrs.clear(); prompt.hidden = true; }
+    else { renderer.setAnimationLoop(null); keys.clear(); joyEnd(); ptrs.clear(); prompt.hidden = true; unsend(); }
   }
   buildEnv(ringR(slots));
   resize();
@@ -1040,6 +1169,9 @@ function create(root, hooks) {
     dance: () => nextDance(),
     stopDance: () => stopDance(),
     dancing: () => (dancing ? DANCES[dm] : null),
+    remote,
+    say: (id, text) => { const a = id == null ? av : others.get(id)?.a; if (a && text) bubble(a, text); },
+    crowd: () => [...others.values()].filter(o => performance.now() - o.heard < STALE).length,
     isPlaying: () => playing,
     snapshot: () => ({ x: +P.x.toFixed(2), z: +P.z.toFixed(2), h: +heading.toFixed(3), yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2), on: playing }),
     restore(s) {
@@ -1050,6 +1182,7 @@ function create(root, hooks) {
       if (s.on) { playing = true; snapCam(); }
     },
     destroy() {
+      unsend();
       renderer.setAnimationLoop(null); sizeObs.disconnect();
       removeEventListener('keydown', onKeyDown); removeEventListener('keyup', onKeyUp);
       prompt.remove(); joyEl.remove(); hint.remove(); renderer.dispose();

@@ -2,7 +2,7 @@
 
 A little 3D town for a group of friends. Each friend types their name and the door key from their invite,
 unwraps the home that was ready for them, reads a sealed letter only they can open, pins dreams to a vision
-board, leaves anonymous postcards, chats with the town, dances, and plays everyone's songs right inside the game.
+board, leaves anonymous postcards, walks the town with everyone live, chats, dances, and plays everyone's songs right inside the game.
 
 It is a static site (GitHub Pages) with Firebase for sign-in and live data:
 

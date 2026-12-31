@@ -7,7 +7,7 @@
    Sealed letters live apart from the public invite (locks/<slug>), so only that friend and the host can even fetch them. */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import { getAuth, initializeAuth, inMemoryPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded, onDisconnect, serverTimestamp, query, orderByChild, startAt } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js';
+import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, serverTimestamp, query, orderByChild, startAt } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js';
 
 const CFG = window.YL_FIREBASE || null;
 export const app = CFG && CFG.apiKey ? initializeApp(CFG) : null;
@@ -162,14 +162,18 @@ const db = { doc: docRef, collection: colRef };
 function makeRoom() {
   const peer = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => (b % 36).toString(36)).join('');
   const meRef = ref(rtdb, `presence/${ME.uid}/${peer}`);
-  let pres = {}, conn = false, peers = [], offset = 0, evOn = false;
-  const pfns = new Set(), cfns = new Set(), tfns = {};
+  /* where your character stands in the 3D town, a few times a second while you walk (pos/<uid>/<peer>); gone when you leave */
+  const posRef = ref(rtdb, `pos/${ME.uid}/${peer}`);
+  let pres = {}, conn = false, peers = [], offset = 0, evOn = false, posLast = null, posOn = false, posSub = false;
+  const pfns = new Set(), cfns = new Set(), tfns = {}, posFns = new Set();
   const writeMe = () => set(meRef, { p: pres, at: serverTimestamp() }).catch(() => {});
+  const writePos = () => { if (posLast && conn) set(posRef, { ...posLast, t: serverTimestamp() }).catch(() => {}); };
   onValue(ref(rtdb, '.info/serverTimeOffset'), s => { offset = +s.val() || 0; });
   onValue(ref(rtdb, '.info/connected'), s => {
     conn = !!s.val();
     for (const f of cfns) f(conn);
     if (conn) onDisconnect(meRef).remove().then(writeMe).catch(() => {});
+    if (conn && posOn) onDisconnect(posRef).remove().then(writePos).catch(() => {});
   });
   onValue(ref(rtdb, 'presence'), s => {
     const out = [];
@@ -188,7 +192,7 @@ function makeRoom() {
       for (const f of tfns[e.t] || []) { try { f({ topic: e.t, data: e.d ?? null, peer: e.p, by: e.by, isMe: e.by === ME.uid, sameTab: false, kind: 'viewer', guest: false }); } catch { /* one bad listener */ } }
     }, () => {});
   };
-  window.addEventListener('pagehide', () => { remove(meRef).catch(() => {}); });
+  window.addEventListener('pagehide', () => { remove(meRef).catch(() => {}); if (posOn) remove(posRef).catch(() => {}); });
   return {
     async presence(patch) {
       for (const [k, v] of Object.entries(patch || {})) { if (v === null || v === undefined) delete pres[k]; else pres[k] = v; }
@@ -206,6 +210,27 @@ function makeRoom() {
     on(topic, fn) { (tfns[topic] ||= []).push(fn); listen(); return () => { tfns[topic] = (tfns[topic] || []).filter(x => x !== fn); }; },
     onPeers(fn) { pfns.add(fn); setTimeout(() => fn({ peers, joined: [], left: [], updated: [] }), 0); return () => pfns.delete(fn); },
     peers: () => peers,
+    peerId: peer,
+    serverNow: () => Date.now() + offset,
+    /* d = { x, z, r, y, m } while you walk the town, null when you leave it */
+    track(d) {
+      if (!d) { posLast = null; if (posOn) { posOn = false; onDisconnect(posRef).cancel().catch(() => {}); remove(posRef).catch(() => {}); } return; }
+      posLast = d;
+      if (!posOn) { posOn = true; if (conn) onDisconnect(posRef).remove().then(writePos).catch(() => {}); return; }
+      writePos();
+    },
+    /* fn(uid, { peer: { x, z, r, y, m, t } } or null) for everyone walking the town */
+    watchPos(fn) {
+      posFns.add(fn);
+      if (!posSub) {
+        posSub = true;
+        const r = ref(rtdb, 'pos'), each = (k, v) => { for (const f of posFns) { try { f(k, v); } catch { /* one bad listener */ } } };
+        onChildAdded(r, s => each(s.key, s.val()), () => {});
+        onChildChanged(r, s => each(s.key, s.val()), () => {});
+        onChildRemoved(r, s => each(s.key, null), () => {});
+      }
+      return () => posFns.delete(fn);
+    },
     connected: () => conn,
     onConnection(fn) { cfns.add(fn); setTimeout(() => fn(conn), 0); return () => cfns.delete(fn); }
   };
