@@ -110,7 +110,7 @@ const S = {
   sound: ls.get('ll27-sound') !== 'off', gest: false, t0: Date.now(),
   ci: null, pend: null, celebrated: ls.get('ll27-cel') === '1',
   lastBoom: 0, lastKnock: 0, lastFortune: '', fortFor: null,
-  keys: {}, keysOK: false,
+  keys: {}, keysOK: false, copied: new Set(), /* invites the host copied this visit */
   chat: { docs: {}, raw: {}, got: false, err: false, open: false, ready: false, seen: new Set(), read: +ls.get('yl-chat-read') || 0, sends: [], lastToast: 0 },
   songs: {}, songsGot: false,
   cards: { docs: {}, mine: {}, tried: new Map(), got: false, ready: false, lastSend: 0 }
@@ -1588,8 +1588,9 @@ function openStudio(tab) {
     const m = S.meta;
     body = `<label for="lsHost">Your name (it signs your letters)</label><input id="lsHost" type="text" maxlength="30" value="${esc(m.host || S.me.name.split(' ')[0] || '')}"><label for="lsNote">Welcome note under the countdown</label><textarea id="lsNote" rows="2" maxlength="160" placeholder="Our little town for 2027…">${esc(m.note || '')}</textarea><label for="lsLink">Link to this page</label><input id="lsLink" type="url" inputmode="url" maxlength="300" placeholder="${WEB ? esc(location.origin + location.pathname) : 'https://claude.ai/…'}" value="${esc(m.link || (WEB ? location.origin + location.pathname : ''))}"><p class="note">${WEB ? 'It goes into each friend’s invite text.' : 'Copy it from Share. It goes into each friend’s invite text.'}</p><label for="lsPl">Shared playlist (optional)</label><input id="lsPl" type="url" inputmode="url" maxlength="300" placeholder="https://www.youtube.com/playlist?list=…" value="${esc(m.pl || '')}"><p class="note">A YouTube or Spotify playlist link. It plays inside Yuvi Land for everyone, from the Music button.</p><p class="msg" id="lsMsg" role="status"></p><button class="b" type="button" id="lsSave">Save settings</button>${WEB ? '<h3>Getting friends in</h3><ol class="how"><li>Wrap a home for each friend in the Friends tab. Wrapping it also makes their login.</li><li>Copy their invite (it has the link and their door key) and send it to them privately, not in a group chat.</li><li>They open the link and type their name and door key. No accounts or apps needed.</li></ol><button class="linkb" type="button" id="lsOut">Sign out of Yuvi Land</button>' : '<h3>Getting friends in</h3><ol class="how"><li>Everyone needs to be signed in to claude.ai.</li><li>From Share, invite each friend by email. Friends from outside your organization need the Editor role to move in; people inside it need Contributor or above. View-only friends can look around but can’t save.</li><li>Wrap a home for each friend in the Friends tab, then copy their invite text (it has their door key) and send it to them privately.</li></ol>'}`;
   } else {
-    const cl = claimed(), list = Object.entries(S.invites).sort((a, b) => a[1].name.localeCompare(b[1].name));
-    body = `<p>Wrap a home for each friend: a few of their favourite things, a line for their sign, and a sealed letter. They unwrap it by checking in with their name and their door key.</p>${S.meta.host ? '' : '<p class="note">Add your name in Settings so your letters are signed.</p>'}<button class="b" type="button" id="stNew">Wrap a home for a friend</button>${list.length ? `<ul class="invs">${list.map(([s, v]) => { const h = cl[s] && S.homes[cl[s]]; const st = (!h ? 'Still wrapped' : h.opened ? 'Moved in and opened your letter' : 'Moved in, letter still sealed') + (v.lock || v.plain ? '' : ' · no letter yet'); return `<li><div class="ivn"><b>${esc(v.name)}</b><span>${esc(st)}</span>${S.keys[s] ? `<span class="kk">Door key: <b>${esc(S.keys[s])}</b></span>` : ''}</div><div class="iva"><button class="b ghost sm" type="button" data-ed="${esc(s)}">Edit</button><button class="b ghost sm" type="button" data-cp="${esc(s)}">Copy invite</button><button class="b ghost sm" type="button" data-del="${esc(s)}">Delete</button></div></li>`; }).join('')}</ul>` : '<p class="note">No homes wrapped yet.</p>'}`;
+    /* friends who haven't checked in yet come first, so the host can send them a fresh invite */
+    const cl = claimed(), wrapped = s => !(cl[s] && S.homes[cl[s]]), list = Object.entries(S.invites).sort((a, b) => wrapped(b[0]) - wrapped(a[0]) || a[1].name.localeCompare(b[1].name)), waiting = list.filter(([s]) => wrapped(s)).length;
+    body = `<p>Wrap a home for each friend: a few of their favourite things, a line for their sign, and a sealed letter. They unwrap it by checking in with their name and their door key.</p>${S.meta.host ? '' : '<p class="note">Add your name in Settings so your letters are signed.</p>'}<button class="b" type="button" id="stNew">Wrap a home for a friend</button>${list.length ? `<p class="note" id="stWait">${waiting === 1 ? `1 of ${list.length} friends hasn’t checked in yet, so they’re at the top. Copy them a fresh invite and send it to them privately.` : waiting ? `${waiting} of ${list.length} friends haven’t checked in yet, so they’re at the top. Copy each of them a fresh invite and send it to them privately.` : 'Every friend has checked in.'}</p>` : ''}${list.length ? `<ul class="invs">${list.map(([s, v]) => { const h = cl[s] && S.homes[cl[s]]; const st = (!h ? 'Hasn’t checked in yet' : h.opened ? 'Moved in and opened your letter' : 'Moved in, letter still sealed') + (v.lock || v.plain ? '' : ' · no letter yet'); return `<li><div class="ivn"><b>${esc(v.name)}</b><span>${esc(st)}</span>${S.keys[s] ? `<span class="kk">Door key: <b>${esc(S.keys[s])}</b></span>` : ''}</div><div class="iva"><button class="b ghost sm" type="button" data-ed="${esc(s)}">Edit</button><button class="b ghost sm" type="button" data-cp="${esc(s)}">${S.copied.has(s) ? 'Copied ✓' : 'Copy invite'}</button><button class="b ghost sm" type="button" data-del="${esc(s)}">Delete</button></div></li>`; }).join('')}</ul>` : '<p class="note">No homes wrapped yet.</p>'}`;
   }
   panel(`<h2>Host studio</h2>${tabs}${body}`, 'studio');
   const P = $('#panel');
@@ -1675,7 +1676,7 @@ function freeSpot() {
 }
 function inviteText(inv, key, link) {
   const letter = inv.lock || inv.plain;
-  if (WEB) return [`Hey ${inv.name}!`, `I built Yuvi Land, a little 3D town for our 2027. Your home is ready${letter ? ', and there’s a letter from me inside' : ''}.`, '', '1. Open the link below.', `2. Type your name: ${inv.name}`, ...(key ? [`3. Type your door key: ${key}`] : []), '', 'Keep the key to yourself. It opens your home and your letter.', ...(link ? ['', link] : [])].join('\n');
+  if (WEB) return [`Hey ${inv.name}!`, `I built Yuvi Land, a little 3D town for our 2027. Your home is ready${letter ? ', and there’s a letter from me inside' : ''}.`, 'You’ll see everyone who’s there live, so we can walk around together, wave hi, dance and chat. Look up for the unicorn and the wizards flying over the town.', '', '1. Open the link below.', `2. Type your name: ${inv.name}`, ...(key ? [`3. Type your door key: ${key}`] : []), '', 'Keep the key to yourself. It opens your home and your letter.', ...(link ? ['', link] : [])].join('\n');
   return [`Hey ${inv.name}!`, `I built Yuvi Land, a little 3D town for our 2027. Your home is ready${letter ? ', and there’s a letter from me inside' : ''}.`, '', '1. Open the link and sign in to claude.ai.', `2. Check in as “${inv.name}”.`, ...(key ? [`3. Your door key: ${key}`] : []), ...(link ? ['', link] : [])].join('\n');
 }
 async function copyInvite(slug) {
@@ -1685,11 +1686,13 @@ async function copyInvite(slug) {
   if (!key && S.me.id) { try { const s = await db.doc(draftPath(slug)).get(); if (s.exists) key = clip(s.data().key, 40); } catch { /* no draft */ } }
   const link = S.meta.link || (WEB ? location.origin + location.pathname : '');
   const text = inviteText(inv, key, link);
-  const done = () => toast(link ? `Invite copied. Send it to ${inv.name}.` : 'Invite copied. Add the page link in Settings to include it next time.');
-  try { navigator.clipboard.writeText(text).then(done, () => showCopy(text)); } catch { showCopy(text); }
+  const mark = () => { S.copied.add(slug); const b = document.querySelector(`[data-cp="${CSS.escape(slug)}"]`); if (b) b.textContent = 'Copied ✓'; };
+  const done = () => { mark(); toast(link ? `Invite copied. Send it to ${inv.name}.` : 'Invite copied. Add the page link in Settings to include it next time.'); };
+  const manual = () => { mark(); showCopy(text); };
+  try { navigator.clipboard.writeText(text).then(done, manual); } catch { manual(); }
 }
 function showCopy(text) {
-  panel('<h2>Copy this invite</h2><textarea id="cpT" rows="6" readonly></textarea><div class="pf"><button class="b ghost" type="button" id="cpBack">Back</button><span></span></div>', 'studio');
+  panel('<h2>Copy this invite</h2><textarea id="cpT" rows="11" readonly></textarea><div class="pf"><button class="b ghost" type="button" id="cpBack">Back</button><span></span></div>', 'studio');
   const t = $('#cpT'); t.value = text; t.focus(); t.select();
   $('#cpBack').onclick = () => openStudio('friends');
 }
