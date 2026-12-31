@@ -232,7 +232,7 @@ summary{cursor:pointer;font-weight:800;min-height:40px;display:flex;align-items:
 #lane.w3d .ground{position:absolute;left:0;right:0;bottom:0;z-index:5;background:rgba(5,20,26,.82);border-top:1px solid var(--line)}
 .hud{display:none}
 #lane.w3d .hud{display:block;position:absolute;inset:0;z-index:5;pointer-events:none}
-.htop{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;container-type:inline-size}
+.htop{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap-reverse;align-items:center;justify-content:space-between;gap:8px;container-type:inline-size}
 .hcd{margin:0;padding:9px 15px;border-radius:999px;background:rgba(5,20,26,.8);font:700 14px/1.2 Nunito,sans-serif;color:var(--mute);white-space:nowrap;display:none}
 .hcd b{font:800 19px/1 "Baloo 2",Nunito,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;margin-right:7px}
 #lane.playing .hcd{display:block}
